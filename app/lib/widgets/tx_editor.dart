@@ -1,10 +1,10 @@
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../core/currencies.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
@@ -12,13 +12,20 @@ import '../screens/camera_screen.dart';
 import '../state/app_data.dart';
 import 'common.dart';
 
-/// Bàn phím nhập số tiền. Bàn phím số thuần của iOS không có nút "Xong" để đóng,
-/// nên trên iOS dùng bàn phím số có phím Return (Xong).
+/// Bàn phím nhập số tiền số nguyên (VND/JPY/KRW).
 TextInputType get moneyKeyboard => defaultTargetPlatform == TargetPlatform.iOS
     ? const TextInputType.numberWithOptions(signed: true)
     : TextInputType.number;
 
-/// Định dạng số tiền khi gõ: 50000 -> 50.000
+/// Bàn phím nhập số tiền theo đơn vị tiền tệ (có phần lẻ cho USD/EUR/...).
+TextInputType moneyKeyboardFor(String? currency) {
+  if (currencyDecimals(currency) > 0) {
+    return const TextInputType.numberWithOptions(decimal: true);
+  }
+  return moneyKeyboard;
+}
+
+/// Định dạng số tiền VND khi gõ: 50000 -> 50.000
 class MoneyInputFormatter extends TextInputFormatter {
   final _f = NumberFormat.decimalPattern('vi');
   @override
@@ -36,12 +43,18 @@ class TxEditor extends StatefulWidget {
   final TxDraft draft;
   final List<Uint8List>? images; // null = không cho thêm ảnh tại đây
   final bool compact;
+  final bool showTypeSelector;
   final VoidCallback? onChanged;
-  /// Giao dịch đang được sửa (null khi thêm mới). Số dư ví hiện tại đã tính cả giao dịch này,
-  /// nên khi báo "khoản chi lớn hơn số dư" phải bỏ phần của nó ra trước rồi mới so.
   final Tx? original;
-  const TxEditor(
-      {super.key, required this.draft, this.images, this.compact = false, this.onChanged, this.original});
+  const TxEditor({
+    super.key,
+    required this.draft,
+    this.images,
+    this.compact = false,
+    this.showTypeSelector = true,
+    this.onChanged,
+    this.original,
+  });
   @override
   State<TxEditor> createState() => _TxEditorState();
 }
@@ -49,9 +62,8 @@ class TxEditor extends StatefulWidget {
 class _TxEditorState extends State<TxEditor> {
   late final TextEditingController _amount;
   late final TextEditingController _note;
-  // Ví / danh mục ban đầu của giao dịch đang sửa: vẫn hiện trong danh sách chọn dù ví đã lưu trữ
-  // hay danh mục đang ẩn, để người dùng thấy giao dịch đang ở đâu.
   String? _origWallet, _origCategory;
+  String? _lastCurrency;
 
   @override
   void initState() {
@@ -59,7 +71,10 @@ class _TxEditorState extends State<TxEditor> {
     final d = widget.draft;
     _origWallet = d.walletId;
     _origCategory = d.categoryId;
-    _amount = TextEditingController(text: d.amount == null ? '' : NumberFormat.decimalPattern('vi').format(d.amount));
+    final initWallet = context.read<AppData>().walletById(d.walletId);
+    final initCur = initWallet?.currency ?? widget.original?.walletCurrency ?? baseCurrency;
+    _lastCurrency = initCur;
+    _amount = TextEditingController(text: formatMinorForInput(d.amount, initCur));
     _note = TextEditingController(text: d.note ?? '');
   }
 
@@ -73,6 +88,19 @@ class _TxEditorState extends State<TxEditor> {
   void _changed() {
     setState(() {});
     widget.onChanged?.call();
+  }
+
+  void _syncCurrency(String nextCur) {
+    if (_lastCurrency == nextCur) return;
+    _lastCurrency = nextCur;
+    if (_amount.text.trim().isNotEmpty) {
+      final formatted = CurrencyInputFormatter(nextCur).formatEditUpdate(
+        TextEditingValue.empty,
+        TextEditingValue(text: _amount.text),
+      );
+      _amount.value = formatted;
+      widget.draft.amount = parseCurrencyInput(formatted.text, nextCur);
+    }
   }
 
   Future<void> _pickDate() async {
@@ -111,40 +139,45 @@ class _TxEditorState extends State<TxEditor> {
     final wallets = [...data.activeWallets, if (origWallet != null && origWallet.isArchived) origWallet];
     if (d.walletId == null && wallets.isNotEmpty) d.walletId = wallets.first.id;
     final wallet = data.walletById(d.walletId);
-    // Số dư của ví khi chưa có giao dịch đang sửa: giao dịch gốc nằm ở ví này thì hoàn lại phần nó đã trừ/cộng
-    // (vd ví 1.000.000đ, chi 600.000đ còn 400.000đ: sửa khoản chi đó thì so với 1.000.000đ).
+    final cur = wallet?.currency ?? baseCurrency;
+    _syncCurrency(cur);
+
     final orig = widget.original;
     final available =
         wallet == null ? 0 : wallet.balance - (orig != null && orig.walletId == wallet.id ? orig.signed : 0);
     final overBalance = d.type == 'expense' && wallet != null && (d.amount ?? 0) > 0 && d.amount! > available;
+
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SegmentedButton<String>(
-        segments: const [
-          ButtonSegment(value: 'expense', label: Text('Khoản chi'), icon: Icon(Icons.north_east_rounded)),
-          ButtonSegment(value: 'income', label: Text('Khoản thu'), icon: Icon(Icons.south_west_rounded)),
-        ],
-        selected: {d.type},
-        onSelectionChanged: (s) {
-          d.type = s.first;
-          if (data.categoryById(d.categoryId)?.type != d.type) d.categoryId = null;
-          _changed();
-        },
-      ),
-      const SizedBox(height: 14),
+      if (widget.showTypeSelector) ...[
+        SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(value: 'expense', label: Text('Khoản chi'), icon: Icon(Icons.north_east_rounded)),
+            ButtonSegment(value: 'income', label: Text('Khoản thu'), icon: Icon(Icons.south_west_rounded)),
+          ],
+          selected: {d.type},
+          onSelectionChanged: (s) {
+            d.type = s.first;
+            if (data.categoryById(d.categoryId)?.type != d.type) d.categoryId = null;
+            _changed();
+          },
+        ),
+        const SizedBox(height: 14),
+      ],
       TextField(
         controller: _amount,
-        keyboardType: moneyKeyboard,
+        keyboardType: moneyKeyboardFor(cur),
         textInputAction: TextInputAction.done,
-        inputFormatters: [MoneyInputFormatter()],
+        inputFormatters: [CurrencyInputFormatter(cur)],
         style: Theme.of(context).textTheme.headlineSmall?.copyWith(
             color: d.type == 'income' ? context.incomeColor : context.expenseColor, fontWeight: FontWeight.w700),
         decoration: InputDecoration(
           labelText: 'Số tiền',
-          suffixText: 'đ',
+          suffixText: currencySymbol(cur),
+          helperText: cur == 'VND' ? null : (currencyDecimals(cur) > 0 ? 'Nhập tối đa 2 chữ số thập phân (dấu phẩy)' : null),
           errorText: d.amount == null && widget.compact ? 'Nhập số tiền' : null,
         ),
         onChanged: (v) {
-          d.amount = parseMoney(v);
+          d.amount = parseCurrencyInput(v, cur);
           _changed();
         },
       ),
@@ -162,7 +195,6 @@ class _TxEditorState extends State<TxEditor> {
       Wrap(spacing: 8, runSpacing: 8, children: [
         for (final c in cats)
           ChoiceChip(
-            // Danh mục đang ẩn (giao dịch cũ vẫn thuộc danh mục này): biểu tượng con mắt gạch chéo.
             avatar: Icon(c.isHidden ? Icons.visibility_off_outlined : (iconMap[c.icon] ?? Icons.more_horiz),
                 size: 18, color: hexColor(c.color)),
             label: Text(c.name),
@@ -179,12 +211,12 @@ class _TxEditorState extends State<TxEditor> {
       Wrap(spacing: 8, runSpacing: 8, children: [
         for (final w in wallets)
           ChoiceChip(
-            // Ví đã lưu trữ (giao dịch cũ vẫn thuộc ví này): biểu tượng hộp lưu trữ.
             avatar: Icon(w.isArchived ? Icons.inventory_2_outlined : walletIcon(w.type), size: 18),
-            label: Text(w.name),
+            label: Text(w.currency == 'VND' ? w.name : '${w.name} (${w.currency})'),
             selected: d.walletId == w.id,
             onSelected: (_) {
               d.walletId = w.id;
+              _syncCurrency(w.currency);
               _changed();
             },
           ),
@@ -199,7 +231,6 @@ class _TxEditorState extends State<TxEditor> {
       const SizedBox(height: 14),
       TextField(
         controller: _note,
-        // Đếm độ dài giống server (xem MaxLengthFormatter).
         inputFormatters: const [MaxLengthFormatter(200)],
         buildCounter: lengthCounter(_note, 200),
         maxLines: widget.compact ? 1 : 2,

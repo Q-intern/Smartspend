@@ -14,6 +14,7 @@ import 'budget_screens.dart';
 import 'camera_screen.dart';
 import 'report_screen.dart';
 import 'transaction_screens.dart';
+import 'tx_form_screen.dart';
 import 'wallet_screens.dart';
 
 /// 7.1 Màn hình tổng quan:
@@ -767,8 +768,12 @@ class _Recent extends StatelessWidget {
             tx: t,
             showDate: true,
             onTap: () {
-              if (t.isTransfer && onTapTransfer != null) {
-                onTapTransfer!(context, t);
+              if (t.isTransfer) {
+                if (onTapTransfer != null) {
+                  onTapTransfer!(context, t);
+                } else {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => TxFormScreen(edit: t)));
+                }
               } else {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => TxDetailScreen(id: t.id)));
               }

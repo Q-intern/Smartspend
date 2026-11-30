@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/currencies.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
@@ -305,10 +306,16 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                         );
                       }
                       final list = groups.values.elementAt(i);
-                      // Tổng theo ngày không tính giao dịch hệ thống (số dư ban đầu, điều chỉnh) - khớp báo cáo.
-                      final real = list.where((t) => t.source != 'system');
-                      final inc = real.where((t) => t.isIncome).fold<int>(0, (s, t) => s + t.amount);
-                      final exp = real.where((t) => !t.isIncome).fold<int>(0, (s, t) => s + t.amount);
+                      final rates = context.watch<AppData>().currencyRates;
+                      // Tổng theo ngày không tính giao dịch hệ thống và không tính chuyển tiền - khớp báo cáo.
+                      final real = list.where((t) => t.source != 'system' && !t.isTransfer).toList();
+                      final inc = real
+                          .where((t) => t.isIncome)
+                          .fold<int>(0, (s, t) => s + convertMinorToVnd(t.amount, t.walletCurrency, rates[t.walletCurrency]));
+                      final exp = real
+                          .where((t) => t.isExpense)
+                          .fold<int>(0, (s, t) => s + convertMinorToVnd(t.amount, t.walletCurrency, rates[t.walletCurrency]));
+                      final approx = real.any((t) => t.walletCurrency != 'VND');
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 12),
                         child: Card(
@@ -326,8 +333,10 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                                   children: [
                                     Text(dayHeader(list.first.occurredAt), style: const TextStyle(fontWeight: FontWeight.w700)),
                                     Wrap(spacing: 10, children: [
-                                      if (inc > 0) Money(inc, sign: true, style: TextStyle(color: context.incomeColor, fontSize: 12.5)),
-                                      if (exp > 0) Money(-exp, style: TextStyle(color: context.expenseColor, fontSize: 12.5)),
+                                      if (inc > 0)
+                                        Money(inc, sign: true, approx: approx, style: TextStyle(color: context.incomeColor, fontSize: 12.5)),
+                                      if (exp > 0)
+                                        Money(-exp, approx: approx, style: TextStyle(color: context.expenseColor, fontSize: 12.5)),
                                     ]),
                                   ],
                                 ),
@@ -341,6 +350,8 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                                 onTap: () {
                                   if (selecting) {
                                     _select(t);
+                                  } else if (t.isTransfer) {
+                                    Navigator.push(context, MaterialPageRoute(builder: (_) => TxFormScreen(edit: t)));
                                   } else {
                                     Navigator.push(context, MaterialPageRoute(builder: (_) => TxDetailScreen(id: t.id)));
                                   }
@@ -378,15 +389,21 @@ class _FilterSheetState extends State<_FilterSheet> {
         const SizedBox(height: 16),
         if (!f.fixedCategory) ...[
           SegmentedButton<String?>(
+            showSelectedIcon: false,
             segments: const [
               ButtonSegment(value: null, label: Text('Tất cả')),
               ButtonSegment(value: 'expense', label: Text('Chi')),
               ButtonSegment(value: 'income', label: Text('Thu')),
+              ButtonSegment(value: 'transfer', label: Text('Chuyển')),
             ],
             selected: {f.type},
             onSelectionChanged: (s) => setState(() {
               f.type = s.first;
-              if (f.categoryId != null && d.categoryById(f.categoryId)?.type != f.type && f.type != null) f.categoryId = null;
+              if (f.type == 'transfer') {
+                f.categoryId = null;
+              } else if (f.categoryId != null && d.categoryById(f.categoryId)?.type != f.type && f.type != null) {
+                f.categoryId = null;
+              }
             }),
           ),
           const SizedBox(height: 12),
