@@ -84,6 +84,7 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       await context.read<Session>().login(_email.text, _pw.text);
     } catch (e) {
+      if (!mounted) return;
       setState(() => _error = e.toString());
     }
   }
@@ -171,6 +172,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       await context.read<Session>().register(_name.text, _email.text, _pw.text);
       if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
     } catch (e) {
+      if (!mounted) return;
       setState(() => _error = e.toString());
     }
   }

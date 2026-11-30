@@ -6,8 +6,13 @@
 class AppConfig {
   static const cloudApiUrl = 'https://smartspend-api-9oce.onrender.com/api/v1';
   static const _fromEnv = String.fromEnvironment('API_URL');
+  static String? _debugResolvedUrl;
 
-  static String get apiUrl => _fromEnv.isNotEmpty ? _fromEnv : cloudApiUrl;
+  static bool get hasExplicitApiUrl => _fromEnv.isNotEmpty;
+
+  static String get apiUrl => _fromEnv.isNotEmpty ? _fromEnv : (_debugResolvedUrl ?? cloudApiUrl);
+
+  static void setDebugResolvedUrl(String url) => _debugResolvedUrl = url;
 
   /// Quay lại app sau hơn 60 giây ở nền thì yêu cầu xác thực lại (2.1).
   static const lockAfter = Duration(seconds: 60);
