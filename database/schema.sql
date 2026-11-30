@@ -37,16 +37,24 @@ CREATE TABLE users (
   email               VARCHAR(255),
   phone               VARCHAR(16),
   password_hash       TEXT         NOT NULL,             -- bcrypt/argon2, có salt
+  pin_hash            TEXT,                              -- bcrypt có salt cho mã PIN 6 số (client không đọc được)
+  pin_updated_at      TIMESTAMPTZ,
+  pin_failed_count    SMALLINT     NOT NULL DEFAULT 0,   -- bộ đếm sai PIN bền vững trên máy chủ
+  pin_locked_until    TIMESTAMPTZ,                       -- khóa lũy tiến: 30s -> 1p -> 5p -> 15p -> 1h
+  pin_reset_required  BOOLEAN      NOT NULL DEFAULT FALSE, -- sai từ 10 lần: hủy phiên & buộc Quên PIN qua email
   terms_accepted_at   TIMESTAMPTZ,                       -- thời điểm đồng ý điều khoản (UTC)
   terms_version       VARCHAR(32),                       -- phiên bản điều khoản lúc đồng ý
+  age_verified_at     TIMESTAMPTZ,                       -- thời điểm xác nhận đủ tuổi tối thiểu (UTC)
+  min_age_confirmed   SMALLINT,                          -- độ tuổi tối thiểu đã xác nhận (vd: 16)
   failed_login_count  SMALLINT     NOT NULL DEFAULT 0,
   locked_until        TIMESTAMPTZ,                       -- khóa 15 phút sau 5 lần sai
   created_at          TIMESTAMPTZ  NOT NULL DEFAULT now(),
   updated_at          TIMESTAMPTZ  NOT NULL DEFAULT now(),
-  CONSTRAINT chk_users_email    CHECK (email IS NULL OR email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
-  CONSTRAINT chk_users_phone    CHECK (phone IS NULL OR phone ~ '^\+84[35789][0-9]{8}$'),
-  CONSTRAINT chk_users_identity CHECK (email IS NOT NULL OR phone IS NOT NULL),
-  CONSTRAINT chk_users_failed   CHECK (failed_login_count >= 0)
+  CONSTRAINT chk_users_email      CHECK (email IS NULL OR email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
+  CONSTRAINT chk_users_phone      CHECK (phone IS NULL OR phone ~ '^\+84[35789][0-9]{8}$'),
+  CONSTRAINT chk_users_identity   CHECK (email IS NOT NULL OR phone IS NOT NULL),
+  CONSTRAINT chk_users_failed     CHECK (failed_login_count >= 0),
+  CONSTRAINT chk_users_pin_failed CHECK (pin_failed_count >= 0)
 );
 CREATE UNIQUE INDEX uq_users_email ON users (lower(email)) WHERE email IS NOT NULL;
 CREATE UNIQUE INDEX uq_users_phone ON users (phone) WHERE phone IS NOT NULL;
@@ -58,11 +66,13 @@ CREATE TRIGGER trg_users_updated BEFORE UPDATE ON users
 --    (Mã PIN và cờ khóa ứng dụng chỉ lưu trên thiết bị, không lưu server)
 -- ---------------------------------------------------------------------
 CREATE TABLE user_settings (
-  user_id                UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  budget_alerts_enabled  BOOLEAN     NOT NULL DEFAULT TRUE,
-  smart_alerts_enabled   BOOLEAN     NOT NULL DEFAULT TRUE,
-  timezone               VARCHAR(50) NOT NULL DEFAULT 'Asia/Ho_Chi_Minh',
-  updated_at             TIMESTAMPTZ NOT NULL DEFAULT now()
+  user_id                     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  budget_alerts_enabled       BOOLEAN     NOT NULL DEFAULT TRUE,
+  smart_alerts_enabled        BOOLEAN     NOT NULL DEFAULT TRUE,
+  ai_third_party_enabled      BOOLEAN     NOT NULL DEFAULT FALSE, -- tùy chọn, mặc định TẮT cho tới khi đồng ý riêng
+  push_notifications_enabled  BOOLEAN     NOT NULL DEFAULT FALSE, -- tùy chọn, mặc định TẮT cho tới khi bật riêng
+  timezone                    VARCHAR(50) NOT NULL DEFAULT 'Asia/Ho_Chi_Minh',
+  updated_at                  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE TRIGGER trg_user_settings_updated BEFORE UPDATE ON user_settings
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
@@ -378,6 +388,56 @@ CREATE TABLE audit_logs (
   CONSTRAINT chk_audit_action CHECK (action IN ('create', 'update', 'delete', 'restore'))
 );
 CREATE INDEX ix_audit_entity ON audit_logs (entity, entity_id);
+
+-- ---------------------------------------------------------------------
+-- 15. pin_reset_tokens: mã xác minh email đặt lại PIN (chỉ lưu băm có muối)
+-- ---------------------------------------------------------------------
+CREATE TABLE pin_reset_tokens (
+  id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id            UUID         NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  salt               VARCHAR(64)  NOT NULL,
+  code_hash          VARCHAR(128) NOT NULL,
+  verify_token_hash  VARCHAR(128),
+  attempts           SMALLINT     NOT NULL DEFAULT 0,
+  expires_at         TIMESTAMPTZ  NOT NULL,
+  verified_at        TIMESTAMPTZ,
+  used_at            TIMESTAMPTZ,
+  created_at         TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  CONSTRAINT chk_pin_reset_attempts CHECK (attempts >= 0)
+);
+CREATE INDEX ix_pin_reset_user ON pin_reset_tokens (user_id, created_at DESC);
+
+-- ---------------------------------------------------------------------
+-- 16. user_consents: bằng chứng đồng ý chỉ-thêm (append-only)
+-- ---------------------------------------------------------------------
+CREATE TABLE user_consents (
+  id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id        UUID         NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose        VARCHAR(40)  NOT NULL,
+  granted        BOOLEAN      NOT NULL,
+  recorded_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  legal_version  VARCHAR(32)  NOT NULL,
+  doc_sha256     VARCHAR(128) NOT NULL,
+  app_version    VARCHAR(32)  NOT NULL,
+  locale         VARCHAR(16)  NOT NULL DEFAULT 'vi',
+  source         VARCHAR(24)  NOT NULL,
+  CONSTRAINT chk_consent_purpose CHECK (
+    purpose IN ('terms_and_privacy', 'age_confirmation', 'third_party_ai', 'push_notifications')
+  ),
+  CONSTRAINT chk_consent_source CHECK (
+    source IN ('register', 'consent_gate', 'settings', 'ai_prompt')
+  )
+);
+CREATE INDEX ix_user_consents_lookup ON user_consents (user_id, purpose, recorded_at DESC);
+
+CREATE OR REPLACE FUNCTION forbid_consent_mutation() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'Bảng bằng chứng đồng ý user_consents chỉ cho phép thêm mới, không được ghi đè';
+END $$;
+
+CREATE TRIGGER trg_user_consents_no_update BEFORE UPDATE ON user_consents
+  FOR EACH ROW EXECUTE FUNCTION forbid_consent_mutation();
 
 -- ---------------------------------------------------------------------
 -- Dữ liệu khởi tạo khi đăng ký (UC01): bộ danh mục mặc định + ví "Tiền mặt"

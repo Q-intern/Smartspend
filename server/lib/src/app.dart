@@ -22,10 +22,11 @@ import 'routes/transfer_routes.dart';
 import 'routes/wallet_routes.dart';
 import 'services/ai_service.dart';
 import 'services/alert_service.dart';
+import 'services/email_service.dart';
 import 'services/push_service.dart';
 import 'services/storage_service.dart';
 
-AppContext buildContext(Config config) {
+AppContext buildContext(Config config, {EmailService? email}) {
   final db = Db.connect(config);
   final push = PushService(db, config.fcmServiceAccount);
   final ai = AiService(config, db);
@@ -39,6 +40,7 @@ AppContext buildContext(Config config) {
     storage: config.storageDriver == 'supabase'
         ? SupabaseStorage(config.supabaseUrl, config.supabaseKey, config.supabaseBucket)
         : LocalStorage(config.uploadDir),
+    email: email ?? EmailService(config),
   );
 }
 
@@ -80,6 +82,11 @@ Handler buildHandler(AppContext c) {
     '/api/v1/auth/login',
     '/api/v1/auth/refresh',
     '/api/v1/auth/logout',
+    '/api/v1/auth/pin/setup',
+    '/api/v1/auth/pin/verify',
+    '/api/v1/auth/pin/forgot/request',
+    '/api/v1/auth/pin/forgot/verify',
+    '/api/v1/auth/pin/forgot/confirm',
   };
 
   return const Pipeline()

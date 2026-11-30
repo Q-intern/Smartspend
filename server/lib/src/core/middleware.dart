@@ -89,8 +89,12 @@ Middleware auth(JwtService jwt, {required Set<String> publicPaths}) => (inner) =
       if (publicPaths.contains(path) || req.method == 'OPTIONS') return inner(req);
       final h = req.headers['authorization'] ?? '';
       if (!h.startsWith('Bearer ')) return jsonError(ApiError.unauthorized());
-      final uid = jwt.verifyAccess(h.substring(7).trim());
+      final rawToken = h.substring(7).trim();
+      final uid = jwt.verifyAccess(rawToken);
       if (uid == null) {
+        if (jwt.verifyPinTicket(rawToken) != null) {
+          return jsonError(ApiError(403, 'pin_required', 'Vui lòng hoàn tất xác thực mã PIN trước khi truy cập dữ liệu'));
+        }
         return jsonError(ApiError(401, 'token_expired', 'Phiên đăng nhập đã hết hạn'));
       }
       return inner(req.change(context: {'userId': uid}));

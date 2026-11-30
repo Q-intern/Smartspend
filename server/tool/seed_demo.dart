@@ -38,14 +38,29 @@ Future<void> main(List<String> args) async {
         'phone': '0901234567',
         'password': pw,
         'terms_accepted': true,
+        'age_confirmed': true,
         'terms_version': '2026-11-30',
+        'doc_sha256': 'seed_demo_sha256',
       }));
   if (res.statusCode == 409) {
     stdout.writeln('Tài khoản $email đã tồn tại, bỏ qua.');
     return;
   }
   if (res.statusCode != 201) throw Exception(res.body);
-  token = jsonDecode(res.body)['access_token'];
+  final regBody = jsonDecode(res.body) as Map<String, dynamic>;
+  if (regBody['access_token'] is String) {
+    token = regBody['access_token'] as String;
+  } else {
+    final pinTicket = regBody['pin_ticket'] as String;
+    final pinRes = await http.post(
+      Uri.parse('$base/auth/pin/setup'),
+      headers: {'content-type': 'application/json', 'authorization': 'Bearer $pinTicket'},
+      body: jsonEncode({'pin': '246810'}),
+    );
+    if (pinRes.statusCode != 200) throw Exception('Thiết lập PIN mẫu lỗi: ${pinRes.body}');
+    token = (jsonDecode(pinRes.body) as Map<String, dynamic>)['access_token'] as String;
+    stdout.writeln('Đã thiết lập mã PIN mẫu: 246810');
+  }
 
   final cats = {for (final c in (await call('GET', '/categories'))['items']) c['name']: c['id']};
   final wallets = (await call('GET', '/wallets'))['items'] as List;

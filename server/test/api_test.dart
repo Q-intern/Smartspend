@@ -47,7 +47,7 @@ class Api {
     return '09$n';
   }
 
-  static Future<Api> register([String? email, String? phone]) async {
+  static Future<Api> register([String? email, String? phone, String pin = '246810']) async {
     final a = Api();
     final (s, b) = await a.post('/auth/register', {
       'full_name': 'Người Thử ${rnd.nextInt(9999)}',
@@ -55,12 +55,21 @@ class Api {
       'phone': phone ?? uniquePhone(),
       'password': 'matkhau123',
       'terms_accepted': true,
+      'age_confirmed': true,
+      'min_age': 16,
       'terms_version': '2026-11-30',
+      'doc_sha256': 'sha256_test_doc',
     });
     expect(s, 201, reason: '$b');
-    a.access = b['access_token'];
-    a.refresh = b['refresh_token'];
-    a.user = b['user'];
+    expect(b['pin_status'], 'setup_required', reason: 'đăng ký xong bắt buộc tạo PIN trước khi cấp access_token');
+    expect(b['access_token'], isNull);
+
+    a.access = b['pin_ticket'] as String;
+    final (ps, pb) = await a.post('/auth/pin/setup', {'pin': pin});
+    expect(ps, 200, reason: '$pb');
+    a.access = pb['access_token'] as String;
+    a.refresh = pb['refresh_token'] as String;
+    a.user = pb['user'] as Map<String, dynamic>;
     return a;
   }
 }
@@ -161,9 +170,11 @@ void main() {
       });
       expect([s, b['error']['code']], [409, 'phone_taken']);
 
-      // Đăng nhập bằng SĐT dạng 0...
+      // Đăng nhập bằng SĐT dạng 0... -> chỉ trả về pin_ticket (chưa có access_token)
       (s, b) = await a.post('/auth/login', {'identifier': localPhone, 'password': 'matkhau123'});
       expect(s, 200);
+      expect(b['pin_status'], 'required');
+      expect(b['access_token'], isNull);
     });
 
     test('tạo sẵn 12 danh mục mặc định và ví Tiền mặt', () async {
@@ -1021,6 +1032,136 @@ void main() {
       final wItems3 = (wList['items'] as List).cast<Map<String, dynamic>>();
       expect(wItems3.firstWhere((w) => w['id'] == cash['id'])['balance'], 2000000);
       expect(wItems3.firstWhere((w) => w['id'] == usdId)['balance'], 0);
+    });
+  });
+
+  group('Phần B & A: Xác thực PIN máy chủ, khóa lũy tiến, Quên PIN qua email mô phỏng & Sổ cái đồng ý', () {
+    test('chặn truy cập API dữ liệu khi mới đúng mật khẩu chưa nhập PIN; không cho gọi đè pin/setup khi đã có PIN', () async {
+      final email = 'pin_guard_${DateTime.now().microsecondsSinceEpoch}@example.com';
+      await Api.register(email, null, '246810');
+
+      // Đăng nhập bước 1 (mật khẩu đúng) -> chỉ nhận pin_ticket
+      final loginClient = Api();
+      final (ls, lb) = await loginClient.post('/auth/login', {'identifier': email, 'password': 'matkhau123'});
+      expect(ls, 200);
+      expect(lb['pin_status'], 'required');
+      expect(lb['access_token'], isNull);
+
+      // Cố dùng pin_ticket gọi thẳng /wallets hoặc /me -> bị chặn 403 pin_required
+      loginClient.access = lb['pin_ticket'] as String;
+      final (ws, wb) = await loginClient.get('/wallets');
+      expect([ws, wb['error']['code']], [403, 'pin_required']);
+      final (ms, mb) = await loginClient.get('/me');
+      expect([ms, mb['error']['code']], [403, 'pin_required']);
+
+      // Tài khoản đã có PIN không bao giờ được ghi đè qua /auth/pin/setup -> 409 pin_already_set
+      final (ss, sb) = await loginClient.post('/auth/pin/setup', {'pin': '135790'});
+      expect([ss, sb['error']['code']], [409, 'pin_already_set']);
+
+      // Nhập đúng PIN ở bước 2 -> mới nhận access_token và đọc được /wallets
+      final (vs, vb) = await loginClient.post('/auth/pin/verify', {'pin': '246810'});
+      expect(vs, 200);
+      expect(vb['access_token'], isA<String>());
+      loginClient.access = vb['access_token'] as String;
+      expect((await loginClient.get('/wallets')).$1, 200);
+    });
+
+    test('chống dò PIN lũy tiến bền vững (lần 5 khóa 30s) và Quên PIN bắt buộc xác minh mã OTP email mô phỏng', () async {
+      final email = 'pin_lock_${DateTime.now().microsecondsSinceEpoch}@example.com';
+      await Api.register(email, null, '246810');
+
+      final c1 = Api();
+      final (_, lb) = await c1.post('/auth/login', {'identifier': email, 'password': 'matkhau123'});
+      c1.access = lb['pin_ticket'] as String;
+
+      // Sai 4 lần đầu -> 401 invalid_pin với số lượt còn lại giảm dần 4, 3, 2, 1
+      for (var i = 1; i <= 4; i++) {
+        final (s, b) = await c1.post('/auth/pin/verify', {'pin': '999999'});
+        expect([s, b['error']['code']], [401, 'invalid_pin']);
+        expect(b['error']['details']['remaining_before_lock'], 5 - i);
+      }
+
+      // Lần sai thứ 5 -> 429 pin_locked trong 30 giây, không mất khi đăng nhập lại từ thiết bị khác
+      final (s5, b5) = await c1.post('/auth/pin/verify', {'pin': '999999'});
+      expect([s5, b5['error']['code']], [429, 'pin_locked']);
+      expect(b5['error']['details']['retry_after_seconds'], 30);
+
+      // Đăng nhập lại từ phiên mới vẫn thấy đang bị khóa bền vững trên máy chủ
+      final c2 = Api();
+      final (_, lb2) = await c2.post('/auth/login', {'identifier': email, 'password': 'matkhau123'});
+      expect((lb2['pin_locked_seconds'] as int) > 0, true);
+      c2.access = lb2['pin_ticket'] as String;
+      final (sLocked, _) = await c2.post('/auth/pin/verify', {'pin': '246810'});
+      expect(sLocked, 429, reason: 'đang trong thời gian khóa 30s thì đúng PIN cũng phải chờ');
+
+      // Quên mã PIN: gửi mã OTP mô phỏng -> không trả OTP trong HTTP response -> đọc hộp thư mô phỏng -> xác minh -> đặt PIN mới
+      final (fs, fb) = await c2.post('/auth/pin/forgot/request', {});
+      expect(fs, 200, reason: '$fb');
+      expect(fb['delivery'], 'simulated');
+      expect(fb.containsKey('code'), false, reason: 'không lộ mã OTP trong phản hồi HTTP');
+
+      final mailbox = await File('./storage/simulated_mailbox.log').readAsString();
+      final blocks = mailbox.split('[HỘP THƯ MÔ PHỎNG HỌC THUẬT - SMARTSPEND]');
+      final matchingBlock = blocks.lastWhere((blk) => blk.contains(email));
+      final otpMatch = RegExp(r'Mã xác minh\s*:\s*(\d{6})').firstMatch(matchingBlock);
+      expect(otpMatch, isNotNull);
+      final otp = otpMatch!.group(1)!;
+
+      // Nhập sai OTP trước -> báo lỗi
+      c2.access = fb['forgot_ticket'] as String;
+      final (badOtpS, _) = await c2.post('/auth/pin/forgot/verify', {'code': otp == '000000' ? '111111' : '000000'});
+      expect(badOtpS, 400);
+
+      // Nhập đúng OTP -> nhận reset_token một lần -> đặt PIN mới 135790 -> mở khóa và xóa bộ đếm sai
+      final (okOtpS, okOtpB) = await c2.post('/auth/pin/forgot/verify', {'code': otp});
+      expect(okOtpS, 200, reason: '$okOtpB');
+      c2.access = okOtpB['reset_token'] as String;
+      final (cs, cb) = await c2.post('/auth/pin/forgot/confirm', {'new_pin': '135790'});
+      expect(cs, 200, reason: '$cb');
+      expect(cb['access_token'], isA<String>());
+
+      // Dùng lại reset_token cũ bị từ chối
+      final (reuseS, _) = await c2.post('/auth/pin/forgot/confirm', {'new_pin': '135790'});
+      expect(reuseS, 400);
+    });
+
+    test('bằng chứng đồng ý chỉ-thêm (append-only) đủ trường và công tắc tùy chọn mặc định TẮT', () async {
+      final a = await Api.register();
+      final (ss, st) = await a.get('/settings');
+      expect(ss, 200);
+      expect(st['ai_third_party_enabled'], false, reason: 'AI bên thứ ba mặc định TẮT');
+      expect(st['push_notifications_enabled'], false, reason: 'Thông báo đẩy mặc định TẮT');
+
+      // Chưa bật đồng ý thông báo đẩy thì gọi /devices bị chặn 403
+      final (ds, db) = await a.post('/devices', {'push_token': 'fcm_test_token_12345', 'platform': 'android'});
+      expect([ds, db['error']['code']], [403, 'push_consent_required']);
+
+      // Ghi đồng ý rồi rút lại đồng ý AI -> tạo thêm dòng mới, không ghi đè dòng cũ
+      var (cs, _) = await a.post('/consents', {
+        'purpose': 'third_party_ai',
+        'granted': true,
+        'legal_version': '2026-11-30',
+        'doc_sha256': 'sha256_ai_notice_v1',
+        'app_version': '1.0.0+1',
+        'locale': 'vi',
+        'source': 'ai_prompt',
+      });
+      expect(cs, 201);
+      (cs, _) = await a.post('/consents', {
+        'purpose': 'third_party_ai',
+        'granted': false,
+        'legal_version': '2026-11-30',
+        'doc_sha256': 'sha256_ai_notice_v1',
+        'app_version': '1.0.0+1',
+        'locale': 'vi',
+        'source': 'settings',
+      });
+      expect(cs, 201);
+
+      final (_, list) = await a.get('/consents');
+      expect(list['active']['third_party_ai']['granted'], false);
+      final aiHistory = (list['items'] as List).where((x) => x['purpose'] == 'third_party_ai').toList();
+      expect(aiHistory.length, 2, reason: 'lưu lịch sử chỉ-thêm gồm cả lần bật và lần rút lại');
     });
   });
 }

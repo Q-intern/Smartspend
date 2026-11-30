@@ -31,6 +31,9 @@ class Config {
   final int loginPer15Min;
   final int requestsPerMinute;
   final bool trustProxy;
+  final String brevoApiKey;
+  final String emailFrom;
+  final String simulatedMailboxPath;
 
   Config({
     required this.port,
@@ -59,6 +62,9 @@ class Config {
     required this.loginPer15Min,
     required this.requestsPerMinute,
     required this.trustProxy,
+    this.brevoApiKey = '',
+    this.emailFrom = '',
+    this.simulatedMailboxPath = './storage/simulated_mailbox.log',
   });
 
   bool get aiEnabled => geminiApiKey.isNotEmpty;
@@ -142,6 +148,9 @@ class Config {
       loginPer15Min: getInt('LOGIN_PER_IP_PER_15MIN', 30),
       requestsPerMinute: getInt('REQUESTS_PER_MINUTE', 120),
       trustProxy: getBool('TRUST_PROXY', false),
+      brevoApiKey: get('BREVO_API_KEY'),
+      emailFrom: get('EMAIL_FROM'),
+      simulatedMailboxPath: get('SIMULATED_MAILBOX_PATH', './storage/simulated_mailbox.log'),
     );
   }
 }

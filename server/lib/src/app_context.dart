@@ -3,6 +3,7 @@ import 'core/db.dart';
 import 'core/security.dart';
 import 'services/ai_service.dart';
 import 'services/alert_service.dart';
+import 'services/email_service.dart';
 import 'services/push_service.dart';
 import 'services/storage_service.dart';
 
@@ -15,6 +16,7 @@ class AppContext {
   final AlertService alerts;
   final AiService ai;
   final StorageService storage;
+  final EmailService email;
 
   AppContext({
     required this.config,
@@ -24,5 +26,6 @@ class AppContext {
     required this.alerts,
     required this.ai,
     required this.storage,
+    required this.email,
   });
 }
