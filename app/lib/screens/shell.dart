@@ -11,24 +11,42 @@ import 'budget_screens.dart';
 import 'overview_screen.dart';
 import 'transaction_screens.dart';
 import 'tx_form_screen.dart';
+import 'wallet_screens.dart';
 
-/// Khung chính: Tổng quan · Giao dịch · (+) · Ngân sách · AI (giống bản demo).
+const double kBottomNavHeight = 64.0;
+const double kDetachedFabSize = 56.0;
+const double kDetachedFabGap = 16.0;
+
+/// Padding đáy chuẩn cho các màn hình cuộn nằm dưới lớp phủ thanh điều hướng + FAB (Mục 7):
+/// chiều cao thanh điều hướng (kể cả safe-area) + 56dp (FAB, nếu có) + 24dp đệm.
+double shellBottomPadding(BuildContext context, {bool hasFab = true}) {
+  final navTotal = kBottomNavHeight + MediaQuery.paddingOf(context).bottom;
+  return navTotal + (hasFab ? kDetachedFabSize + 24.0 : 20.0);
+}
+
+/// Khung chính 5 tab chia đều: Tổng quan · Giao dịch · Ví · Ngân sách · AI (Mục 4–7).
+/// Thanh điều hướng và FAB là lớp phủ (overlay) trượt ẩn khi cuộn xuống (>10dp) và hiện lại khi cuộn lên.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   int _tab = 0;
-  // Chỉ dựng một tab khi người dùng mở nó lần đầu -> mở app nhanh hơn, ít gọi server hơn.
   final Set<int> _visited = {0};
   bool _opening = false;
+  bool _chromeVisible = true;
+  double _scrollAccum = 0;
   late final Session _session;
+  late final AnimationController _hideCtrl;
+  late final Animation<double> _hideAnim;
 
   @override
   void initState() {
     super.initState();
+    _hideCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 220));
+    _hideAnim = CurvedAnimation(parent: _hideCtrl, curve: Curves.easeInOut);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
     _session = context.read<Session>()..addListener(_checkLink);
@@ -36,12 +54,56 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _hideCtrl.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _session.removeListener(_checkLink);
     super.dispose();
   }
 
-  /// Quay lại app từ nền: làm mới số dư, cảnh báo... (nhiều nhất 30 giây một lần).
+  void _setChromeVisible(bool visible) {
+    if (_chromeVisible == visible) return;
+    setState(() => _chromeVisible = visible);
+    if (visible) {
+      _hideCtrl.reverse();
+    } else {
+      _hideCtrl.forward();
+    }
+  }
+
+  bool _onScrollNotification(ScrollNotification n) {
+    // Chỉ theo dõi cuộn dọc của danh sách nội dung chính; bỏ qua cuộn ngang (hàng chip, ảnh).
+    if (n.metrics.axis != Axis.vertical) return false;
+    // Nội dung ngắn không cuộn được hoặc đã về sát đầu trang: luôn hiện lại.
+    if (n.metrics.maxScrollExtent <= 0 || n.metrics.pixels <= 0) {
+      _scrollAccum = 0;
+      _setChromeVisible(true);
+      return false;
+    }
+    // Bỏ qua hiệu ứng nảy (overscroll) ở đầu/cuối.
+    if (n is OverscrollNotification ||
+        n.metrics.outOfRange ||
+        n.metrics.pixels < 0 ||
+        n.metrics.pixels > n.metrics.maxScrollExtent) {
+      return false;
+    }
+    if (n is ScrollUpdateNotification) {
+      final delta = n.scrollDelta;
+      if (delta == null || delta == 0) return false;
+      if ((_scrollAccum > 0 && delta < 0) || (_scrollAccum < 0 && delta > 0)) {
+        _scrollAccum = 0;
+      }
+      _scrollAccum += delta;
+      if (_scrollAccum > 10.0 && n.metrics.pixels > 10.0) {
+        _scrollAccum = 0;
+        _setChromeVisible(false);
+      } else if (_scrollAccum < -10.0) {
+        _scrollAccum = 0;
+        _setChromeVisible(true);
+      }
+    }
+    return false;
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && context.read<Session>().status == SessionStatus.ready) {
@@ -73,7 +135,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     }
   }
 
-  /// Mở màn hình đích từ thông báo đẩy - chỉ khi app đã mở khóa.
   void _checkLink() {
     final s = context.read<Session>();
     final link = s.pendingLink;
@@ -87,12 +148,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     }
   }
 
-  void _go(int i) => setState(() {
-        _tab = i;
-        _visited.add(i);
-      });
+  void _go(int i) {
+    _scrollAccum = 0;
+    _setChromeVisible(true);
+    setState(() {
+      _tab = i;
+      _visited.add(i);
+    });
+  }
 
-  /// Chống bấm nút + hai lần mở hai form.
   Future<void> _openAdd() async {
     if (_opening) return;
     _opening = true;
@@ -100,45 +164,110 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _opening = false;
   }
 
-  Widget _page(int i) {
+  Widget _page(BuildContext context, int i) {
     if (!_visited.contains(i)) return const SizedBox.shrink();
     return switch (i) {
-      0 => OverviewScreen(onOpenTab: _go),
+      0 => OverviewScreen(
+          onOpenTab: _go,
+          budgetTabIndex: 3,
+          bottomPadding: shellBottomPadding(context),
+        ),
       1 => const TransactionsScreen(),
-      2 => const BudgetsScreen(),
+      2 => const WalletsScreen(),
+      3 => const BudgetsScreen(),
       _ => const AiScreen(),
     };
   }
 
   @override
   Widget build(BuildContext context) {
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final navTotalHeight = kBottomNavHeight + safeBottom;
+    // Tab Ví (index 2) ẩn FAB để tránh nhầm giữa "thêm ví" và "thêm giao dịch".
+    final showFab = _tab != 2;
+    final line = Theme.of(context).dividerTheme.color ?? context.cs.outlineVariant;
+
     return PopScope(
-      // Nút Back của Android: đang ở tab khác thì về Tổng quan trước, không thoát app ngay.
       canPop: _tab == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _tab != 0) _go(0);
       },
       child: Scaffold(
-        body: IndexedStack(index: _tab, children: [for (var i = 0; i < 4; i++) _page(i)]),
-        floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
-        floatingActionButton: FloatingActionButton(
-          tooltip: 'Thêm giao dịch',
-          shape: const CircleBorder(),
-          onPressed: _openAdd,
-          child: const Icon(Icons.add_rounded, size: 30),
-        ),
-        bottomNavigationBar: BottomAppBar(
-          shape: const CircularNotchedRectangle(),
-          notchMargin: 8,
-          height: 68,
-          padding: EdgeInsets.zero,
-          child: Row(children: [
-            _NavItem(icon: Icons.grid_view_rounded, label: 'Tổng quan', on: _tab == 0, onTap: () => _go(0)),
-            _NavItem(icon: Icons.receipt_long_rounded, label: 'Giao dịch', on: _tab == 1, onTap: () => _go(1)),
-            const SizedBox(width: 72),
-            _NavItem(icon: Icons.track_changes_rounded, label: 'Ngân sách', on: _tab == 2, onTap: () => _go(2)),
-            _NavItem(icon: Icons.auto_awesome_rounded, label: 'AI', on: _tab == 3, onTap: () => _go(3)),
-          ]),
+        body: Stack(
+          children: [
+            Positioned.fill(
+              child: NotificationListener<ScrollNotification>(
+                onNotification: _onScrollNotification,
+                child: IndexedStack(
+                  index: _tab,
+                  children: [for (var i = 0; i < 5; i++) _page(context, i)],
+                ),
+              ),
+            ),
+            if (showFab)
+              Positioned(
+                right: 16,
+                bottom: navTotalHeight + kDetachedFabGap,
+                child: IgnorePointer(
+                  ignoring: !_chromeVisible,
+                  child: AnimatedBuilder(
+                    animation: _hideAnim,
+                    builder: (context, child) => Transform.translate(
+                      offset: Offset(0, (navTotalHeight + kDetachedFabGap + kDetachedFabSize + 12) * _hideAnim.value),
+                      child: child,
+                    ),
+                    child: SizedBox(
+                      width: kDetachedFabSize,
+                      height: kDetachedFabSize,
+                      child: FloatingActionButton(
+                        key: const ValueKey('shell_add_tx_fab'),
+                        tooltip: 'Thêm giao dịch',
+                        shape: const CircleBorder(),
+                        onPressed: _openAdd,
+                        child: const Icon(Icons.add_rounded, size: 30),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                ignoring: !_chromeVisible,
+                child: AnimatedBuilder(
+                  animation: _hideAnim,
+                  builder: (context, child) => Transform.translate(
+                    offset: Offset(0, (navTotalHeight + 8) * _hideAnim.value),
+                    child: child,
+                  ),
+                  child: Material(
+                    key: const ValueKey('shell_bottom_nav'),
+                    color: context.cs.surface,
+                    elevation: 8,
+                    shadowColor: Colors.black26,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        border: Border(top: BorderSide(color: line, width: 1)),
+                      ),
+                      padding: EdgeInsets.only(bottom: safeBottom),
+                      height: navTotalHeight,
+                      child: Row(
+                        children: [
+                          _NavItem(icon: Icons.grid_view_rounded, label: 'Tổng quan', on: _tab == 0, onTap: () => _go(0)),
+                          _NavItem(icon: Icons.receipt_long_rounded, label: 'Giao dịch', on: _tab == 1, onTap: () => _go(1)),
+                          _NavItem(icon: Icons.account_balance_wallet_rounded, label: 'Ví', on: _tab == 2, onTap: () => _go(2)),
+                          _NavItem(icon: Icons.track_changes_rounded, label: 'Ngân sách', on: _tab == 3, onTap: () => _go(3)),
+                          _NavItem(icon: Icons.auto_awesome_rounded, label: 'AI', on: _tab == 4, onTap: () => _go(4)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -155,13 +284,33 @@ class _NavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = on ? context.cs.primary : context.muted;
     return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(icon, color: color),
-          const SizedBox(height: 2),
-          Text(label, style: TextStyle(fontSize: 12, color: color, fontWeight: on ? FontWeight.w700 : FontWeight.w500)),
-        ]),
+      child: Semantics(
+        button: true,
+        selected: on,
+        label: label,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            height: kBottomNavHeight,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, color: color),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: color,
+                    fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

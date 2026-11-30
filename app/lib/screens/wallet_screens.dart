@@ -2,46 +2,118 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/currencies.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../state/app_data.dart';
 import '../widgets/common.dart';
 import '../widgets/tx_editor.dart';
+import 'shell.dart';
 import 'transaction_screens.dart';
 
-/// UC04 Quản lý ví: tạo (có số dư ban đầu), sửa, lưu trữ/dùng lại, xóa (chỉ khi chưa có giao dịch),
-/// điều chỉnh số dư bằng giao dịch điều chỉnh.
+/// Callback điều hướng sang form chuyển tiền (được nối đầy đủ ở mục 11).
+void Function(BuildContext context)? transferOpenerOverride;
+
+/// Mở chức năng chuyển tiền giữa các ví; nếu chưa đủ 2 ví đang dùng thì hiện hộp thoại kèm nút "Thêm ví".
+Future<void> openTransferFromWallets(BuildContext context) async {
+  final d = context.read<AppData>();
+  if (d.activeWallets.length < 2) {
+    final add = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Chưa đủ ví'),
+        content: const Text('Cần ít nhất 2 ví để chuyển tiền'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Đóng')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Thêm ví')),
+        ],
+      ),
+    );
+    if (add == true && context.mounted) {
+      await openWalletForm(context);
+    }
+    return;
+  }
+  if (transferOpenerOverride != null) {
+    transferOpenerOverride!(context);
+  }
+}
+
+/// Mục 4 & UC04 Quản lý ví: dùng chung cho cả tab Ví ở thanh điều hướng dưới và mục Ví trong Cài đặt.
 class WalletsScreen extends StatelessWidget {
-  const WalletsScreen({super.key});
+  final bool standalone;
+  const WalletsScreen({super.key, this.standalone = false});
+
   @override
   Widget build(BuildContext context) {
     final d = context.watch<AppData>();
     final active = d.wallets.where((w) => !w.isArchived).toList();
     final archived = d.wallets.where((w) => w.isArchived).toList();
+    final bottomPad = standalone ? 32.0 : shellBottomPadding(context, hasFab: false);
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Ví')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openForm(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Thêm ví'),
+      appBar: AppBar(
+        title: const Text('Ví'),
+        actions: [
+          IconButton(
+            tooltip: 'Chuyển tiền',
+            icon: const Icon(Icons.swap_horiz_rounded),
+            onPressed: () => openTransferFromWallets(context),
+          ),
+          IconButton(
+            tooltip: 'Thêm ví',
+            icon: const Icon(Icons.add_rounded),
+            onPressed: () => openWalletForm(context),
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: RefreshIndicator(
         onRefresh: d.reloadWallets,
-        child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 100), children: [
-          Card(
-            child: ListTile(
-              title: const Text('Tổng số dư các ví đang dùng'),
-              subtitle: Money(d.totalBalance, style: Theme.of(context).textTheme.headlineSmall),
-            ),
-          ),
-          const SectionTitle('Đang dùng'),
-          Card(child: Column(children: [for (final w in active) _WalletTile(w: w)])),
-          if (archived.isNotEmpty) ...[
-            const SectionTitle('Đã lưu trữ'),
-            Card(child: Column(children: [for (final w in archived) _WalletTile(w: w)])),
-          ],
-        ]),
+        child: d.wallets.isEmpty
+            ? ListView(
+                padding: EdgeInsets.fromLTRB(16, 24, 16, bottomPad),
+                children: [
+                  EmptyState(
+                    icon: Icons.account_balance_wallet_outlined,
+                    title: 'Chưa có ví nào',
+                    action: FilledButton.icon(
+                      onPressed: () => openWalletForm(context),
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Thêm ví đầu tiên'),
+                    ),
+                  ),
+                ],
+              )
+            : ListView(
+                padding: EdgeInsets.fromLTRB(16, 4, 16, bottomPad),
+                children: [
+                  Card(
+                    child: ListTile(
+                      title: const Text('Tổng tài sản tính vào tổng'),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Money(
+                          d.totalBalance,
+                          approx: d.totalApprox,
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (active.isNotEmpty) ...[
+                    const SectionTitle('Đang dùng'),
+                    Card(child: Column(children: [for (final w in active) _WalletTile(w: w)])),
+                  ],
+                  if (archived.isNotEmpty) ...[
+                    const SectionTitle('Đã lưu trữ'),
+                    Card(child: Column(children: [for (final w in archived) _WalletTile(w: w)])),
+                  ],
+                  const SizedBox(height: 14),
+                  _DashedAddWalletCard(onTap: () => openWalletForm(context)),
+                ],
+              ),
       ),
     );
   }
@@ -54,7 +126,71 @@ Future<void> openWalletForm(BuildContext context, {Wallet? edit, String? initial
       builder: (_) => _WalletForm(edit: edit, initialType: initialType),
     );
 
-Future<void> _openForm(BuildContext context, [Wallet? w]) => openWalletForm(context, edit: w);
+class _DashedAddWalletCard extends StatelessWidget {
+  final VoidCallback onTap;
+  const _DashedAddWalletCard({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final borderColor = context.cs.primary.withValues(alpha: 0.55);
+    return Semantics(
+      button: true,
+      label: 'Thêm ví',
+      child: CustomPaint(
+        painter: _DashedRRectPainter(color: borderColor, radius: 18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 54),
+            child: Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.add_rounded, color: context.cs.primary),
+                  const SizedBox(width: 6),
+                  Text(
+                    '+ Thêm ví',
+                    style: TextStyle(color: context.cs.primary, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedRRectPainter extends CustomPainter {
+  final Color color;
+  final double radius;
+  const _DashedRRectPainter({required this.color, required this.radius});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3;
+    final rrect = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius));
+    final path = Path()..addRRect(rrect);
+    const dash = 6.0;
+    const gap = 5.0;
+    for (final metric in path.computeMetrics()) {
+      var dist = 0.0;
+      while (dist < metric.length) {
+        final end = (dist + dash).clamp(0.0, metric.length);
+        canvas.drawPath(metric.extractPath(dist, end), paint);
+        dist += dash + gap;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedRRectPainter old) => old.color != color || old.radius != radius;
+}
 
 class _WalletTile extends StatelessWidget {
   final Wallet w;
@@ -66,7 +202,7 @@ class _WalletTile extends StatelessWidget {
     try {
       switch (a) {
         case 'edit':
-          await _openForm(context, w);
+          await openWalletForm(context, edit: w);
         case 'archive':
           await api.post('/wallets/${w.id}/archive');
         case 'unarchive':
@@ -74,8 +210,8 @@ class _WalletTile extends StatelessWidget {
         case 'adjust':
           final v = await showDialog<int>(context: context, builder: (_) => _AdjustDialog(w: w));
           if (v != null) {
-            if (v > maxMoney) {
-              if (context.mounted) showInfo(context, 'Số dư thực tế tối đa 10 tỷ đồng');
+            if (v.abs() > maxMoney) {
+              if (context.mounted) showInfo(context, 'Số dư thực tế vượt giới hạn cho phép');
               return;
             }
             await api.post('/wallets/${w.id}/adjust', {'balance': v});
@@ -88,37 +224,85 @@ class _WalletTile extends StatelessWidget {
           await Navigator.push(context, MaterialPageRoute(builder: (_) => _WalletHistory(w: w)));
       }
       await data.reloadWallets();
+      await data.refreshSummary();
     } catch (e) {
       if (context.mounted) showError(context, e);
     }
   }
 
   @override
-  Widget build(BuildContext context) => ListTile(
-        leading: CircleAvatar(
-          backgroundColor: context.cs.primary.withValues(alpha: 0.12),
-          child: Icon(walletIcon(w.type), color: context.cs.primary),
-        ),
-        title: Text(w.name),
-        subtitle: Text(w.typeLabel),
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          Money(w.balance, style: TextStyle(fontWeight: FontWeight.w700, color: w.balance < 0 ? context.expenseColor : null)),
-          PopupMenuButton<String>(
-            onSelected: (a) => _action(context, a),
-            itemBuilder: (_) => [
-              const PopupMenuItem(value: 'history', child: Text('Xem giao dịch')),
-              const PopupMenuItem(value: 'edit', child: Text('Sửa tên, loại')),
-              const PopupMenuItem(value: 'adjust', child: Text('Điều chỉnh số dư')),
-              PopupMenuItem(value: w.isArchived ? 'unarchive' : 'archive', child: Text(w.isArchived ? 'Dùng lại' : 'Lưu trữ')),
-              if (w.txCount == 0) const PopupMenuItem(value: 'delete', child: Text('Xóa ví')),
-            ],
+  Widget build(BuildContext context) {
+    final hasNote = w.note.trim().isNotEmpty;
+    return ListTile(
+      leading: CircleAvatar(
+        backgroundColor: context.cs.primary.withValues(alpha: 0.12),
+        child: Icon(walletIcon(w.type), color: context.cs.primary),
+      ),
+      title: Text(w.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (hasNote)
+            Text(
+              w.note,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: context.muted, fontSize: 12.5),
+            )
+          else
+            Text(
+              w.currency == 'VND' ? w.typeLabel : '${w.typeLabel} · ${w.currency}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: context.muted, fontSize: 12.5),
+            ),
+          if (!w.includeInTotal)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: context.cs.onSurfaceVariant.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  'Không tính vào tổng',
+                  style: TextStyle(fontSize: 11, color: context.muted, fontWeight: FontWeight.w500),
+                ),
+              ),
+            ),
+        ],
+      ),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.34),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Money(
+              w.balance,
+              currency: w.currency,
+              style: TextStyle(fontWeight: FontWeight.w700, color: w.balance < 0 ? context.expenseColor : null),
+            ),
           ),
-        ]),
-        onTap: () => _action(context, 'history'),
-      );
+        ),
+        PopupMenuButton<String>(
+          onSelected: (a) => _action(context, a),
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: 'history', child: Text('Xem giao dịch')),
+            const PopupMenuItem(value: 'edit', child: Text('Sửa ví')),
+            const PopupMenuItem(value: 'adjust', child: Text('Điều chỉnh số dư')),
+            PopupMenuItem(value: w.isArchived ? 'unarchive' : 'archive', child: Text(w.isArchived ? 'Dùng lại' : 'Lưu trữ')),
+            if (!w.hasAnyTx && w.txCount == 0) const PopupMenuItem(value: 'delete', child: Text('Xóa ví')),
+          ],
+        ),
+      ]),
+      onTap: () => _action(context, 'history'),
+    );
+  }
 }
 
-/// Hộp thoại điều chỉnh số dư; trả về số dư thực tế người dùng nhập (hoặc null nếu hủy).
 class _AdjustDialog extends StatefulWidget {
   final Wallet w;
   const _AdjustDialog({required this.w});
@@ -136,24 +320,34 @@ class _AdjustDialogState extends State<_AdjustDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: const Text('Điều chỉnh số dư'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('Số dư hiện tại: ${vnd(widget.w.balance)}. Nhập số dư thực tế, app sẽ tạo một giao dịch điều chỉnh.'),
-          const SizedBox(height: 12),
-          TextField(
-              controller: _ctl,
-              autofocus: true,
-              keyboardType: moneyKeyboard,
-              textInputAction: TextInputAction.done,
-              inputFormatters: [MoneyInputFormatter()],
-              decoration: const InputDecoration(labelText: 'Số dư thực tế', suffixText: 'đ')),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Hủy')),
-          FilledButton(onPressed: () => Navigator.pop(context, parseMoney(_ctl.text)), child: const Text('Điều chỉnh')),
-        ],
-      );
+  Widget build(BuildContext context) {
+    final hide = context.select<AppData, bool>((d) => d.hideAmounts);
+    final curText = hide ? hiddenMoney : formatCurrency(widget.w.balance, currency: widget.w.currency);
+    return AlertDialog(
+      title: const Text('Điều chỉnh số dư'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('Số dư hiện tại: $curText. Nhập số dư thực tế, app sẽ tạo một giao dịch điều chỉnh.'),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _ctl,
+          autofocus: true,
+          keyboardType: currencyDecimals(widget.w.currency) > 0
+              ? const TextInputType.numberWithOptions(decimal: true)
+              : moneyKeyboard,
+          textInputAction: TextInputAction.done,
+          inputFormatters: [CurrencyInputFormatter(widget.w.currency)],
+          decoration: InputDecoration(labelText: 'Số dư thực tế', suffixText: currencySymbol(widget.w.currency)),
+        ),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Hủy')),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, parseCurrencyInput(_ctl.text, widget.w.currency)),
+          child: const Text('Điều chỉnh'),
+        ),
+      ],
+    );
+  }
 }
 
 class _WalletHistory extends StatelessWidget {
@@ -216,8 +410,8 @@ class _WalletFormState extends State<_WalletForm> {
           const SizedBox(height: 16),
           TextField(
               controller: _name,
-              inputFormatters: const [MaxLengthFormatter(30)],
-              buildCounter: lengthCounter(_name, 30),
+              inputFormatters: const [MaxLengthFormatter(50)],
+              buildCounter: lengthCounter(_name, 50),
               decoration: const InputDecoration(labelText: 'Tên ví', hintText: 'vd: MoMo, Vietcombank')),
           SegmentedButton<String>(
             segments: const [

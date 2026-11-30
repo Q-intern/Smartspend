@@ -14,6 +14,7 @@ import '../widgets/secure_image.dart';
 import '../widgets/top_actions.dart';
 import '../widgets/tx_tile.dart';
 import 'camera_screen.dart';
+import 'shell.dart';
 import 'tx_form_screen.dart';
 
 /// 4.3 Danh sách giao dịch: nhóm theo ngày (tổng thu/chi mỗi ngày), tìm kiếm không dấu,
@@ -290,7 +291,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                   ])
                 : ListView.builder(
                     controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+                    padding: EdgeInsets.fromLTRB(16, 0, 16, widget.standalone ? 32 : shellBottomPadding(context)),
                     itemCount: groups.length + 1,
                     itemBuilder: (c, i) {
                       if (i == groups.length) {

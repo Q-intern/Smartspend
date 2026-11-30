@@ -12,6 +12,7 @@ import '../widgets/fetch.dart';
 import '../widgets/top_actions.dart';
 import '../widgets/tx_editor.dart';
 import '../widgets/tx_tile.dart';
+import 'shell.dart';
 import 'transaction_screens.dart';
 
 /// Thẻ ngân sách: đã chi, còn lại, % đã dùng, số ngày còn lại, mức chi tối đa mỗi ngày (5.1).
@@ -101,7 +102,7 @@ class BudgetsScreen extends StatelessWidget {
         onRefresh: () => d.reloadBudgets().catchError((e) {
           if (context.mounted) showError(context, e);
         }),
-        child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 100), children: [
+        child: ListView(padding: EdgeInsets.fromLTRB(16, 4, 16, shellBottomPadding(context)), children: [
           if (d.budgets.isEmpty)
             EmptyState(
               icon: Icons.track_changes_rounded,

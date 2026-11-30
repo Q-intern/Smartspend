@@ -159,7 +159,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               leading: const Icon(Icons.account_balance_wallet_outlined),
               title: const Text('Ví'),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletsScreen())),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletsScreen(standalone: true))),
             ),
             ListTile(
               leading: const Icon(Icons.category_outlined),
