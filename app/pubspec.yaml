@@ -38,6 +38,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/logo.png
+    - assets/legal/terms.vi.md
+    - assets/legal/privacy.vi.md
   # Phông chữ đóng gói sẵn trong app (không tải từ Internet khi chạy). Giấy phép: assets/fonts/OFL.txt
   fonts:
     - family: BeVietnamPro

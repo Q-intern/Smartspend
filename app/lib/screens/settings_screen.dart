@@ -8,6 +8,7 @@ import '../state/session.dart';
 import '../widgets/common.dart';
 import 'category_screens.dart';
 import 'auth_screens.dart';
+import 'legal_screens.dart';
 import 'lock_screens.dart';
 import 'report_screen.dart';
 import 'wallet_screens.dart';
@@ -178,6 +179,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: const Text('Báo cáo'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportScreen())),
+            ),
+          ]),
+        ),
+        const SectionTitle('Pháp lý & Dữ liệu cá nhân'),
+        Card(
+          child: Column(children: [
+            ListTile(
+              key: const ValueKey('settings_privacy_data_tile'),
+              leading: const Icon(Icons.shield_outlined),
+              title: const Text('Quyền riêng tư và dữ liệu'),
+              subtitle: const Text('Trạng thái đồng ý, công tắc AI/thông báo đẩy, xuất hoặc xóa dữ liệu'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivacyAndDataScreen())),
+            ),
+            ListTile(
+              key: const ValueKey('settings_terms_policy_tile'),
+              leading: const Icon(Icons.gavel_outlined),
+              title: const Text('Điều khoản & Chính sách'),
+              subtitle: const Text('Điều khoản sử dụng và Chính sách bảo vệ dữ liệu cá nhân'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => showModalBottomSheet<void>(
+                context: context,
+                showDragHandle: true,
+                builder: (c) => SafeArea(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    ListTile(
+                      leading: const Icon(Icons.description_outlined),
+                      title: const Text('Điều khoản sử dụng'),
+                      onTap: () {
+                        Navigator.pop(c);
+                        openLegalDoc(context, LegalDocKind.terms);
+                      },
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.privacy_tip_outlined),
+                      title: const Text('Chính sách chia sẻ và bảo vệ dữ liệu cá nhân'),
+                      onTap: () {
+                        Navigator.pop(c);
+                        openLegalDoc(context, LegalDocKind.privacy);
+                      },
+                    ),
+                  ]),
+                ),
+              ),
             ),
           ]),
         ),

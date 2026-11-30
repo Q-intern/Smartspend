@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:smartspend/core/api_client.dart';
+import 'package:smartspend/core/legal_config.dart';
 import 'package:smartspend/core/push.dart';
 import 'package:smartspend/core/secure_cache.dart';
 import 'package:smartspend/core/theme.dart';
@@ -54,17 +55,6 @@ class _FakeRegisterApi extends ApiClient {
   }
 }
 
-class _FakeTokenStore extends TokenStore {
-  String? savedRefresh;
-  String? savedUserId;
-  @override
-  Future<void> save(String access, String refresh, {String? userId}) async {
-    accessToken = access;
-    savedRefresh = refresh;
-    savedUserId = userId;
-  }
-}
-
 void _tapRichSpan(WidgetTester tester, String spanText) {
   final richFinder = find.byWidgetPredicate(
     (w) => w is RichText && w.text.toPlainText().contains(spanText),
@@ -99,15 +89,15 @@ void main() {
   });
 
   testWidgets(
-      'Form đăng ký: kiểm tra định dạng Email/SĐT, bắt buộc tích điều khoản, mở trang điều khoản không mất dữ liệu, báo trùng đúng ô và lưu chuẩn hóa',
+      'Form đăng ký: khung Trước khi đồng ý, 2 hộp kiểm (điều khoản & đủ 16 tuổi) mặc định tắt, mở văn bản thật không mất dữ liệu, gửi kèm SHA-256',
       (tester) async {
-    tester.view.physicalSize = const Size(412, 1000);
+    tester.view.physicalSize = const Size(412, 1180);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final tokens = _FakeTokenStore();
+    final tokens = TokenStore();
     final api = _FakeRegisterApi();
-    final vault = Vault();
+    final vault = Vault(iterations: 1000);
     final session = Session(tokens: tokens, api: api, vault: vault, cache: SecureCache(vault), push: PushService(api));
 
     await tester.pumpWidget(
@@ -130,48 +120,66 @@ void main() {
     await tester.tap(find.text('Đi tới đăng ký'));
     await tester.pumpAndSettle();
 
-    // 1. Hộp kiểm mặc định KHÔNG tích sẵn
-    final cb = tester.widget<Checkbox>(find.byKey(const ValueKey('register_consent_checkbox')));
-    expect(cb.value, false);
+    // 1. Có khung "Trước khi bạn đồng ý" và cả 2 hộp kiểm mặc định KHÔNG tích sẵn
+    expect(find.byKey(const ValueKey('before_consent_card')), findsOneWidget);
+    final cbConsent = tester.widget<Checkbox>(find.byKey(const ValueKey('register_consent_checkbox')));
+    final cbAge = tester.widget<Checkbox>(find.byKey(const ValueKey('register_age_checkbox')));
+    expect(cbConsent.value, false);
+    expect(cbAge.value, false);
 
-    // 2. Điền dữ liệu nhưng chưa tích đồng ý -> báo đỏ "Bạn cần đồng ý để tiếp tục" và không gửi API
+    // 2. Điền thông tin nhưng chưa tích 2 hộp kiểm -> chặn đăng ký và báo đỏ cả 2 lỗi
     await tester.enterText(find.widgetWithText(TextFormField, 'Họ tên'), 'Nguyễn Văn Quý');
     await tester.enterText(find.byKey(const ValueKey('register_email_field')), '  QUY@Example.com  ');
     await tester.enterText(find.byKey(const ValueKey('register_phone_field')), '0912345678');
     await tester.enterText(find.byKey(const ValueKey('register_pw_field')), 'matkhau123');
     await tester.enterText(find.byKey(const ValueKey('register_pw2_field')), 'matkhau123');
+    await tester.ensureVisible(find.text('Đăng ký'));
     await tester.tap(find.text('Đăng ký'));
     await tester.pumpAndSettle();
 
     expect(find.text('Bạn cần đồng ý để tiếp tục'), findsOneWidget);
+    expect(find.text('Bạn cần xác nhận mình từ đủ ${LegalConfig.minAge} tuổi trở lên'), findsOneWidget);
     expect(api.lastPayload, isNull);
 
-    // 3. Bấm liên kết "Điều khoản sử dụng" và "Chính sách chia sẻ dữ liệu": mở màn hình giữ chỗ, quay lại giữ nguyên dữ liệu đã nhập
+    // 3. Tích điều khoản nhưng chưa tích xác nhận tuổi -> vẫn bị chặn
+    await tester.ensureVisible(find.byKey(const ValueKey('register_consent_checkbox')));
+    await tester.tap(find.byKey(const ValueKey('register_consent_checkbox')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Đăng ký'));
+    await tester.tap(find.text('Đăng ký'));
+    await tester.pumpAndSettle();
+    expect(api.lastPayload, isNull);
+
+    // 4. Mở liên kết "Điều khoản sử dụng" và "Chính sách chia sẻ và bảo vệ dữ liệu cá nhân": hiển thị văn bản thật, quay lại giữ nguyên dữ liệu đã gõ
+    await tester.ensureVisible(find.byKey(const ValueKey('register_consent_checkbox')));
     _tapRichSpan(tester, 'Điều khoản sử dụng');
     await tester.pumpAndSettle();
-    expect(find.text('Nội dung sẽ được cập nhật'), findsOneWidget);
+    expect(find.textContaining('1. Bên cung cấp dịch vụ'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('Nguyễn Văn Quý'), findsOneWidget, reason: 'Không làm mất dữ liệu đã nhập');
+    expect(find.text('Nguyễn Văn Quý'), findsOneWidget);
 
-    _tapRichSpan(tester, 'Chính sách chia sẻ dữ liệu');
+    _tapRichSpan(tester, 'Chính sách chia sẻ và bảo vệ dữ liệu cá nhân');
     await tester.pumpAndSettle();
-    expect(find.text('Nội dung sẽ được cập nhật'), findsOneWidget);
+    expect(find.textContaining('1. Bên kiểm soát dữ liệu'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
 
-    // 4. Kiểm tra báo lỗi trùng đúng ô (SĐT trùng)
-    await tester.tap(find.byKey(const ValueKey('register_consent_checkbox')));
+    // 5. Tích đủ cả xác nhận độ tuổi + kiểm tra báo trùng SĐT đúng ô
+    await tester.ensureVisible(find.byKey(const ValueKey('register_age_checkbox')));
+    await tester.tap(find.byKey(const ValueKey('register_age_checkbox')));
     await tester.enterText(find.byKey(const ValueKey('register_phone_field')), '0909999999');
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Đăng ký'));
     await tester.tap(find.text('Đăng ký'));
     await tester.pumpAndSettle();
     expect(find.text('Số điện thoại đã được sử dụng'), findsOneWidget);
     expect(api.lastPayload, isNull);
 
-    // 5. Nhập SĐT hợp lệ chưa trùng -> lưu chuẩn hóa email thường, SĐT +84..., cờ và phiên bản điều khoản
+    // 6. SĐT hợp lệ -> gửi đầy đủ chuẩn hóa + xác nhận tuổi + mã SHA-256 văn bản pháp lý
     await tester.enterText(find.byKey(const ValueKey('register_phone_field')), '0912345678');
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Đăng ký'));
     await tester.tap(find.text('Đăng ký'));
     await tester.pumpAndSettle();
 
@@ -179,6 +187,9 @@ void main() {
     expect(api.lastPayload!['email'], 'quy@example.com');
     expect(api.lastPayload!['phone'], '+84912345678');
     expect(api.lastPayload!['terms_accepted'], true);
-    expect(api.lastPayload!['terms_version'], kCurrentTermsVersion);
+    expect(api.lastPayload!['age_confirmed'], true);
+    expect(api.lastPayload!['min_age'], LegalConfig.minAge);
+    expect(api.lastPayload!['terms_version'], LegalConfig.legalVersion);
+    expect((api.lastPayload!['doc_sha256'] as String).length, 64, reason: 'Mã SHA-256 thực của văn bản đã hiển thị');
   });
 }

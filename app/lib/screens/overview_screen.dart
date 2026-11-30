@@ -12,6 +12,7 @@ import '../widgets/tx_tile.dart';
 import 'ai_input_screen.dart';
 import 'budget_screens.dart';
 import 'camera_screen.dart';
+import 'legal_screens.dart';
 import 'report_screen.dart';
 import 'transaction_screens.dart';
 import 'tx_form_screen.dart';
@@ -707,7 +708,10 @@ class _QuickInput extends StatelessWidget {
             Expanded(
               child: InkWell(
                 borderRadius: BorderRadius.circular(10),
-                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiInputScreen())),
+                onTap: () async {
+                  if (!await ensureThirdPartyAiConsent(context) || !context.mounted) return;
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const AiInputScreen()));
+                },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
                   child: Text('Gõ nhanh: "trưa nay ăn phở 50k"', style: TextStyle(color: context.muted)),
@@ -717,8 +721,13 @@ class _QuickInput extends StatelessWidget {
             IconButton.filledTonal(
               tooltip: 'Chụp ảnh rồi nhập',
               icon: const Icon(Icons.photo_camera_rounded),
-              onPressed: () => Navigator.push(
-                  context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => const CameraScreen(quickInput: true))),
+              onPressed: () async {
+                if (!await ensureThirdPartyAiConsent(context) || !context.mounted) return;
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(fullscreenDialog: true, builder: (_) => const CameraScreen(quickInput: true)),
+                );
+              },
             ),
           ]),
         ),

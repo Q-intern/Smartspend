@@ -70,6 +70,16 @@ class AppData extends ChangeNotifier {
     notifyListeners();
   }
 
+  void applyLocalSetting(String key, Object? value) {
+    settings = {...settings, key: value};
+    notifyListeners();
+  }
+
+  void applyUpdatedMe(Map<String, dynamic> updated) {
+    me = updated;
+    notifyListeners();
+  }
+
   List<Wallet> get activeWallets => wallets.where((w) => !w.isArchived).toList();
   Wallet? walletById(String? id) => wallets.where((w) => w.id == id).firstOrNull;
   TxCategory? categoryById(String? id) => categories.where((c) => c.id == id).firstOrNull;

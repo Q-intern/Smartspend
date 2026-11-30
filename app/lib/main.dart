@@ -5,12 +5,14 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 
 import 'core/api_client.dart';
+import 'core/legal_config.dart';
 import 'core/push.dart';
 import 'core/secure_cache.dart';
 import 'core/theme.dart';
 import 'core/token_store.dart';
 import 'core/vault.dart';
 import 'screens/auth_screens.dart';
+import 'screens/legal_screens.dart';
 import 'screens/lock_screens.dart';
 import 'screens/shell.dart';
 import 'state/app_data.dart';
@@ -35,7 +37,14 @@ Future<void> main() async {
   final vault = Vault();
   final cache = SecureCache(vault);
   final push = PushService(api);
-  final session = Session(tokens: tokens, api: api, vault: vault, cache: cache, push: push);
+  final session = Session(
+    tokens: tokens,
+    api: api,
+    vault: vault,
+    cache: cache,
+    push: push,
+    minConsentVersion: LegalConfig.minConsentVersion,
+  );
   final data = AppData(api, cache)
     ..onProfileLoaded = session.checkLoadedProfileConsent
     ..onPushConsentLoaded = (granted) {
@@ -145,29 +154,9 @@ class _GateState extends State<_Gate> {
           ),
         );
       case SessionStatus.consentGate:
-        body = Scaffold(
-          body: SafeArea(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Text('Cập nhật đồng ý điều khoản'),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: () => s.completeConsentGate(
-                      legalVersion: s.minConsentVersion,
-                      docSha256: 'sha256_pending',
-                    ),
-                    child: const Text('Đồng ý và tiếp tục'),
-                  ),
-                  TextButton(
-                    onPressed: () => s.logout(),
-                    child: const Text('Không đồng ý'),
-                  ),
-                ]),
-              ),
-            ),
-          ),
+        body = Navigator(
+          key: const ValueKey('consent_gate_nav'),
+          onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => const ConsentGateScreen()),
         );
       case SessionStatus.locked:
         final lockNav = Navigator(

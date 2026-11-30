@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/legal_config.dart';
 import '../core/theme.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
+import 'legal_screens.dart';
 
-const kCurrentTermsVersion = '2026-11-30';
+const kCurrentTermsVersion = LegalConfig.legalVersion;
 
 final _emailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 final _vnPhoneRe = RegExp(r'^(?:0|\+84)([35789]\d{8})$');
@@ -196,6 +198,8 @@ class _LoginScreenState extends State<LoginScreen> {
           onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RegisterScreen())),
           child: const Text('Chưa có tài khoản? Đăng ký'),
         ),
+        const SizedBox(height: 12),
+        const LegalFooterLinks(),
       ],
     );
   }
@@ -218,7 +222,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _pw2 = TextEditingController();
 
   bool _agreed = false;
+  bool _ageConfirmed = false;
   String? _consentError;
+  String? _ageError;
   String? _emailServerError;
   String? _phoneServerError;
   String? _error;
@@ -229,8 +235,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   void initState() {
     super.initState();
-    _termsTap = TapGestureRecognizer()..onTap = () => _openLegal('Điều khoản sử dụng');
-    _policyTap = TapGestureRecognizer()..onTap = () => _openLegal('Chính sách chia sẻ dữ liệu');
+    _termsTap = TapGestureRecognizer()..onTap = () => openLegalDoc(context, LegalDocKind.terms);
+    _policyTap = TapGestureRecognizer()..onTap = () => openLegalDoc(context, LegalDocKind.privacy);
   }
 
   @override
@@ -245,23 +251,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.dispose();
   }
 
-  void _openLegal(String title) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => LegalPlaceholderScreen(title: title)),
-    );
-  }
-
   Future<void> _submit() async {
     setState(() {
       _error = null;
       _emailServerError = null;
       _phoneServerError = null;
       _consentError = _agreed ? null : 'Bạn cần đồng ý để tiếp tục';
+      _ageError = _ageConfirmed ? null : 'Bạn cần xác nhận mình từ đủ ${LegalConfig.minAge} tuổi trở lên';
     });
 
     final formValid = _form.currentState!.validate();
-    if (!_agreed) {
+    if (!_agreed || !_ageConfirmed) {
       final ctx = _consentKey.currentContext;
       if (ctx != null) {
         Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
@@ -274,13 +274,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final normalizedPhone = normalizeVnPhone(_phone.text)!;
 
     try {
+      final docSha = await LegalConfig.loadCombinedDocSha256();
+      if (!mounted) return;
       await context.read<Session>().register(
             _name.text,
             normalizedEmail,
             normalizedPhone,
             _pw.text,
             termsAccepted: true,
-            termsVersion: kCurrentTermsVersion,
+            ageConfirmed: true,
+            minAge: LegalConfig.minAge,
+            termsVersion: LegalConfig.legalVersion,
+            docSha256: docSha,
+            appVersion: LegalConfig.appVersion,
+            locale: 'vi',
           );
       if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
     } on ApiException catch (e) {
@@ -409,6 +416,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
           key: _consentKey,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const BeforeConsentCard(),
+            const SizedBox(height: 10),
             ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 48),
               child: Row(
@@ -439,7 +448,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           ),
                           const TextSpan(text: ' và '),
                           TextSpan(
-                            text: 'Chính sách chia sẻ dữ liệu',
+                            text: 'Chính sách chia sẻ và bảo vệ dữ liệu cá nhân',
                             style: linkStyle,
                             recognizer: _policyTap,
                           ),
@@ -458,31 +467,52 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   style: TextStyle(color: context.expenseColor, fontSize: 12.5, fontWeight: FontWeight.w500),
                 ),
               ),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: Checkbox(
+                      key: const ValueKey('register_age_checkbox'),
+                      value: _ageConfirmed,
+                      onChanged: (v) => setState(() {
+                        _ageConfirmed = v ?? false;
+                        if (_ageConfirmed) _ageError = null;
+                      }),
+                    ),
+                  ),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => setState(() {
+                        _ageConfirmed = !_ageConfirmed;
+                        if (_ageConfirmed) _ageError = null;
+                      }),
+                      child: Text(
+                        'Tôi xác nhận mình từ đủ ${LegalConfig.minAge} tuổi trở lên',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_ageError != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 12, top: 2),
+                child: Text(
+                  _ageError!,
+                  style: TextStyle(color: context.expenseColor, fontSize: 12.5, fontWeight: FontWeight.w500),
+                ),
+              ),
           ],
         ),
         const SizedBox(height: 16),
         BusyButton(label: 'Đăng ký', onPressed: _submit),
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Đã có tài khoản? Đăng nhập')),
       ],
-    );
-  }
-}
-
-/// Màn hình giữ chỗ cho văn bản pháp lý (không tự soạn nội dung pháp lý).
-class LegalPlaceholderScreen extends StatelessWidget {
-  final String title;
-  const LegalPlaceholderScreen({super.key, required this.title});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: const SafeArea(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text('Nội dung sẽ được cập nhật'),
-        ),
-      ),
     );
   }
 }

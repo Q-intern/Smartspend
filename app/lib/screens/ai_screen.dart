@@ -11,6 +11,7 @@ import '../widgets/fetch.dart';
 import '../widgets/top_actions.dart';
 import 'ai_input_screen.dart';
 import 'budget_screens.dart';
+import 'legal_screens.dart';
 import 'shell.dart';
 
 /// 6.2 Phân tích thói quen và gợi ý; 6.3 Dự báo.
@@ -50,6 +51,7 @@ class _AiScreenState extends State<AiScreen> {
   }
 
   Future<void> _analyze() async {
+    if (!await ensureThirdPartyAiConsent(context) || !mounted) return;
     setState(() => _analyzing = true);
     try {
       await context.read<ApiClient>().post('/ai/insights/analyze');
@@ -114,7 +116,10 @@ class _AiScreenState extends State<AiScreen> {
               title: const Text('Nhập nhanh bằng câu nói'),
               subtitle: const Text('"trưa nay ăn phở 50k, cà phê 25k"'),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiInputScreen())),
+              onTap: () async {
+                if (!await ensureThirdPartyAiConsent(context) || !context.mounted) return;
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const AiInputScreen()));
+              },
             ),
           ),
           SectionTitle('Gợi ý tối ưu chi tiêu',

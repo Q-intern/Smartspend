@@ -16,17 +16,22 @@ Khi có lỗi, server trả về dạng: `{"error": {"code": "...", "message": "
 | 415 | Sai loại tệp |
 | 429 | Gọi quá nhiều lần |
 
-## Tài khoản và phiên (UC01, UC02)
+## Tài khoản, Mã PIN bắt buộc và Bằng chứng đồng ý (UC01, UC02, Phần B & Phần A)
 | Phương thức | Đường dẫn | Mô tả |
 |---|---|---|
-| GET | /health | Không cần token. Truy vấn thử CSDL rồi trả `{"status":"ok"}`. Dùng cho dịch vụ ping định kỳ (cron-job.org) và để kiểm tra server còn chạy. |
-| POST | /auth/register | `{full_name, email, phone, password, terms_accepted: true, terms_version}` trả về `{user, access_token, refresh_token, expires_in}`. `email` lưu chữ thường (`409 email_taken` nếu trùng), `phone` di động VN lưu dạng `+84...` (`409 phone_taken` nếu trùng), bắt buộc `terms_accepted = true` (`400 terms_required`). Tự tạo 12 danh mục mặc định và ví "Tiền mặt". Mỗi IP đăng ký tối đa `REGISTER_PER_IP_PER_HOUR` lần/giờ (mặc định 5; vượt thì 429 `rate_limited`). |
-| POST | /auth/login | `{identifier (hoặc email), password}` — nhận Email hoặc số điện thoại (`0...` / `+84...`). Sai 5 lần thì khóa 15 phút (mã 429 `login_locked`). Lỗi luôn trả thông báo chung, không cho biết tài khoản có tồn tại hay không. Mỗi IP đăng nhập tối đa `LOGIN_PER_IP_PER_15MIN` lần (mặc định 30) trong 15 phút, vượt thì 429 `rate_limited`. |
-| POST | /auth/refresh | `{refresh_token}` trả về cặp token mới, token cũ bị vô hiệu. Nếu token cũ bị dùng lại thì hủy mọi phiên của tài khoản (`session_revoked`). |
+| GET | /health | Không cần token. Truy vấn thử CSDL rồi trả `{"status":"ok"}`. |
+| POST | /auth/register | `{full_name, email, phone, password, terms_accepted: true, age_confirmed: true, min_age, terms_version, doc_sha256, app_version, locale}` trả về `{status: "pin_setup_required", pin_ticket, user}` (chưa cấp `access_token` cho tới khi tạo PIN). Ghi nhận bằng chứng đồng ý chỉ-thêm vào `user_consents`. |
+| POST | /auth/login | `{identifier (hoặc email), password}` — nhận Email hoặc SĐT (`0...` / `+84...`). Đúng mật khẩu chỉ trả về `{pin_status: "required"\|"setup_required", pin_ticket (5 phút), user}`, chưa cấp `access_token` cho tới khi qua bước PIN (mọi API dữ liệu trả `403 pin_required` nếu gọi bằng `pin_ticket`). |
+| POST | /auth/pin/setup | `Bearer <pin_ticket>` + `{pin, sync_local?}` thiết lập băm PIN (`bcrypt`) lần đầu cho tài khoản chưa có PIN trên máy chủ, sau đó cấp `{access_token, refresh_token, expires_in, user}`. |
+| POST | /auth/pin/verify | `Bearer <pin_ticket \| access_token>` + `{pin}` kiểm tra mã PIN với bộ đếm bền vững và khóa lũy tiến (sai 5 lần khóa 30s → 1p → 5p → 15p → 1h; lần 10 thu hồi phiên & trả `423 pin_reset_required`). |
+| POST | /auth/pin/change | `Bearer <access_token>` + `{current_pin, new_pin}` đổi mã PIN trên máy chủ. |
+| POST | /auth/pin/forgot/request, /verify, /confirm | Luồng "Quên mã PIN?": gửi mã xác minh 6 chữ số tới email đã đăng ký (mặc định chế độ mô phỏng học thuật ghi log máy chủ, hoặc gửi qua Brevo HTTPS nếu cấu hình), xác minh OTP rồi đặt PIN mới. |
+| POST | /auth/refresh | `{refresh_token}` xoay vòng cặp token mới (chỉ hợp lệ khi tài khoản đã có PIN và không ở trạng thái `pin_reset_required`). |
 | POST | /auth/logout | `{refresh_token, push_token?}` hủy phiên hiện tại và mã thiết bị. |
-| GET | /me | Thông tin người dùng và các tính năng server đang bật (`features.ai`, `features.push`). |
-| GET, PATCH | /settings | `{budget_alerts_enabled, smart_alerts_enabled, timezone}` |
-| POST, DELETE | /devices | `{push_token, platform}` đăng ký hoặc hủy mã nhận thông báo đẩy. |
+| GET, PATCH | /me | Thông tin tài khoản, trạng thái đồng ý hiện hành (`consents`) và cập nhật họ tên (`PATCH /me`). |
+| GET, POST | /consents | Đọc lịch sử đồng ý hoặc ghi thêm bản ghi đồng ý/rút lại chỉ-thêm (`terms_and_privacy`, `age_confirmation`, `third_party_ai`, `push_notifications`). |
+| GET, PATCH | /settings | `{budget_alerts_enabled, smart_alerts_enabled, ai_third_party_enabled, push_notifications_enabled, timezone}` |
+| POST, DELETE | /devices | `{push_token, platform}` đăng ký hoặc hủy mã nhận thông báo đẩy (chỉ cho phép khi `push_notifications_enabled = true`). |
 
 ## Ví & Chuyển tiền giữa các ví (UC04 & Mục 10–11)
 | Phương thức | Đường dẫn | Mô tả |
