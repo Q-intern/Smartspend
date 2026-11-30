@@ -69,7 +69,7 @@ class Config {
     final env = DotEnv(includePlatformEnvironment: true, quiet: true);
     if (File('.env').existsSync()) env.load(['.env']);
     String get(String k, [String def = '']) {
-      final v = overrides?[k] ?? env[k];
+      final v = overrides?[k] ?? Platform.environment[k] ?? env[k];
       return (v == null || v.isEmpty) ? def : v;
     }
 

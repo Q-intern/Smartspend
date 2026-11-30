@@ -20,23 +20,25 @@ Khi có lỗi, server trả về dạng: `{"error": {"code": "...", "message": "
 | Phương thức | Đường dẫn | Mô tả |
 |---|---|---|
 | GET | /health | Không cần token. Truy vấn thử CSDL rồi trả `{"status":"ok"}`. Dùng cho dịch vụ ping định kỳ (cron-job.org) và để kiểm tra server còn chạy. |
-| POST | /auth/register | `{full_name, email, password}` trả về `{user, access_token, refresh_token, expires_in}`. Tự tạo 12 danh mục mặc định và ví "Tiền mặt". Mỗi IP chỉ được đăng ký một số lần nhất định (`REGISTER_PER_IP_PER_HOUR`, mặc định 5 lần/giờ; vượt thì 429 `rate_limited`). |
-| POST | /auth/login | `{email, password}`. Sai 5 lần thì khóa 15 phút (mã 429 `login_locked`). Lỗi luôn trả thông báo chung, không cho biết email có tồn tại hay không. Mỗi IP đăng nhập tối đa `LOGIN_PER_IP_PER_15MIN` lần (mặc định 30) trong 15 phút, vượt thì 429 `rate_limited`. |
+| POST | /auth/register | `{full_name, email, phone, password, terms_accepted: true, terms_version}` trả về `{user, access_token, refresh_token, expires_in}`. `email` lưu chữ thường (`409 email_taken` nếu trùng), `phone` di động VN lưu dạng `+84...` (`409 phone_taken` nếu trùng), bắt buộc `terms_accepted = true` (`400 terms_required`). Tự tạo 12 danh mục mặc định và ví "Tiền mặt". Mỗi IP đăng ký tối đa `REGISTER_PER_IP_PER_HOUR` lần/giờ (mặc định 5; vượt thì 429 `rate_limited`). |
+| POST | /auth/login | `{identifier (hoặc email), password}` — nhận Email hoặc số điện thoại (`0...` / `+84...`). Sai 5 lần thì khóa 15 phút (mã 429 `login_locked`). Lỗi luôn trả thông báo chung, không cho biết tài khoản có tồn tại hay không. Mỗi IP đăng nhập tối đa `LOGIN_PER_IP_PER_15MIN` lần (mặc định 30) trong 15 phút, vượt thì 429 `rate_limited`. |
 | POST | /auth/refresh | `{refresh_token}` trả về cặp token mới, token cũ bị vô hiệu. Nếu token cũ bị dùng lại thì hủy mọi phiên của tài khoản (`session_revoked`). |
 | POST | /auth/logout | `{refresh_token, push_token?}` hủy phiên hiện tại và mã thiết bị. |
 | GET | /me | Thông tin người dùng và các tính năng server đang bật (`features.ai`, `features.push`). |
 | GET, PATCH | /settings | `{budget_alerts_enabled, smart_alerts_enabled, timezone}` |
 | POST, DELETE | /devices | `{push_token, platform}` đăng ký hoặc hủy mã nhận thông báo đẩy. |
 
-## Ví (UC04)
+## Ví & Chuyển tiền giữa các ví (UC04 & Mục 10–11)
 | Phương thức | Đường dẫn | Mô tả |
 |---|---|---|
-| GET | /wallets | `{items, total_balance}` |
-| POST | /wallets | `{name, type: cash/bank/ewallet, initial_balance?}`. Số dư ban đầu được ghi thành một giao dịch "Số dư ban đầu". |
-| PATCH | /wallets/:id | `{name?, type?}`. Không sửa trực tiếp số dư. |
-| POST | /wallets/:id/adjust | `{balance}` tạo giao dịch điều chỉnh để số dư khớp với số dư thực tế. Mỗi lần điều chỉnh, phần chênh lệch tối đa 10 tỷ đồng. |
+| GET | /wallets | `{items, total_balance, total_approx, rates}`. `total_balance` tính trên các ví đang dùng có `include_in_total = true`, quy đổi ngoại tệ về VND theo `rates` (`rate_hundredths`). |
+| POST | /wallets | `{name (≤50), type: cash/bank/ewallet, currency? (ISO 4217), exchange_rate_hundredths?, initial_balance?, note? (≤200), include_in_total?}`. Số dư ban đầu được ghi thành một giao dịch hệ thống "Số dư ban đầu". |
+| PATCH | /wallets/:id | `{name?, type?, currency?, exchange_rate_hundredths?, note?, include_in_total?}`. Đơn vị tiền tệ bị khóa (`409 currency_locked`) khi ví đã có giao dịch hoặc số dư khác 0. Không sửa trực tiếp số dư. |
+| POST | /wallets/:id/adjust | `{balance}` tạo giao dịch điều chỉnh để số dư khớp với số dư thực tế. |
 | POST | /wallets/:id/archive, /unarchive | Lưu trữ hoặc dùng lại ví. Luôn giữ ít nhất 1 ví đang dùng. |
-| DELETE | /wallets/:id | Chỉ xóa được khi ví chưa có giao dịch nào và không phải ví cuối cùng. |
+| DELETE | /wallets/:id | Chỉ xóa được khi ví chưa từng có giao dịch thu/chi/chuyển tiền nào và không phải ví cuối cùng. |
+| POST | /transfers | `{idempotency_key?, from_wallet_id, to_wallet_id, amount, to_amount?, occurred_at?, note?}` tạo giao dịch chuyển tiền nguyên tử trong 1 DB transaction (trừ ví nguồn, cộng ví đích). Không tính vào Thu/Chi/Chênh lệch/Báo cáo/Ngân sách. |
+| GET, PATCH, DELETE | /transfers/:id | Chi tiết, cập nhật nguyên tử hai đầu hoặc xóa mềm hoàn lại số dư hai ví của giao dịch chuyển tiền. |
 
 ## Danh mục (UC05)
 | Phương thức | Đường dẫn | Mô tả |
@@ -89,6 +91,6 @@ Khi có lỗi, server trả về dạng: `{"error": {"code": "...", "message": "
 | Phương thức | Đường dẫn | Mô tả |
 |---|---|---|
 | GET | /reports/overview | Dữ liệu màn hình chính. |
-| GET | /reports/summary | Tham số: `period` (week/month/year/custom), `offset`, `from`, `to`, `wallet_id`. Trả về thu, chi, chênh lệch và so sánh với kỳ trước. Nếu kỳ chưa kết thúc thì so với cùng số ngày của kỳ trước. |
+| GET | /reports/summary | Tham số: `period` (day/week/month/year/custom), `offset`, `from`, `to`, `wallet_id`, `wallet_type` (cash/bank). Trả về thu, chi, chênh lệch và so sánh với kỳ trước. Nếu kỳ chưa kết thúc thì so với cùng số ngày của kỳ trước. |
 | GET | /reports/categories | Thêm tham số `type`. Danh mục chiếm dưới 3% được gộp vào "Khác". `from`, `to` là ngày đầu và ngày cuối của kỳ (tính giống `/reports/summary`). |
 | GET | /reports/trend | Thêm tham số `group` (day/week/month). Mỗi mốc ghi ngày bắt đầu; mốc đầu tiên không sớm hơn ngày đầu kỳ (vd xem tháng 11 theo tuần thì mốc đầu là 01/11). |
