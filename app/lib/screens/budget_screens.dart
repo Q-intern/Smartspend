@@ -50,7 +50,7 @@ class BudgetCard extends StatelessWidget {
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.bottomLeft,
                   child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    Money(b.spent, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+                    Money(b.spent, approx: b.approx, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
                     Text('  / ', style: TextStyle(color: context.muted)),
                     Money(b.limit, style: TextStyle(color: context.muted)),
                   ]),
@@ -70,6 +70,7 @@ class BudgetCard extends StatelessWidget {
                 Row(mainAxisSize: MainAxisSize.min, children: [
                   Text(over ? 'Vượt ' : 'Còn lại ', style: TextStyle(color: context.muted, fontSize: 12.5)),
                   Money(b.remaining.abs(),
+                      approx: b.approx,
                       style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: over ? context.expenseColor : null)),
                 ]),
                 Wrap(children: [

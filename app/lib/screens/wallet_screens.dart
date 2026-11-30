@@ -47,8 +47,14 @@ class WalletsScreen extends StatelessWidget {
   }
 }
 
-Future<void> _openForm(BuildContext context, [Wallet? w]) =>
-    showModalBottomSheet(context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => _WalletForm(edit: w));
+Future<void> openWalletForm(BuildContext context, {Wallet? edit, String? initialType}) => showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _WalletForm(edit: edit, initialType: initialType),
+    );
+
+Future<void> _openForm(BuildContext context, [Wallet? w]) => openWalletForm(context, edit: w);
 
 class _WalletTile extends StatelessWidget {
   final Wallet w;
@@ -160,7 +166,8 @@ class _WalletHistory extends StatelessWidget {
 
 class _WalletForm extends StatefulWidget {
   final Wallet? edit;
-  const _WalletForm({this.edit});
+  final String? initialType;
+  const _WalletForm({this.edit, this.initialType});
   @override
   State<_WalletForm> createState() => _WalletFormState();
 }
@@ -168,7 +175,7 @@ class _WalletForm extends StatefulWidget {
 class _WalletFormState extends State<_WalletForm> {
   late final _name = TextEditingController(text: widget.edit?.name ?? '');
   final _initial = TextEditingController();
-  late String _type = widget.edit?.type ?? 'bank';
+  late String _type = widget.edit?.type ?? widget.initialType ?? 'bank';
 
   @override
   void dispose() {

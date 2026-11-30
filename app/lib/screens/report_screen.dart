@@ -11,13 +11,30 @@ import 'transaction_screens.dart';
 
 /// Tham số kỳ báo cáo dùng chung.
 class ReportQuery {
-  final String period; // week | month | year
+  final String period; // day | week | month | year
   final int offset; // 0 = kỳ hiện tại, -1 = kỳ trước...
   final String? walletId;
-  const ReportQuery({this.period = 'month', this.offset = 0, this.walletId});
-  Map<String, dynamic> toQuery() => {'period': period, 'offset': '$offset', 'wallet_id': walletId};
-  ReportQuery copy({String? period, int? offset, String? walletId, bool clearWallet = false}) => ReportQuery(
-      period: period ?? this.period, offset: offset ?? this.offset, walletId: clearWallet ? null : (walletId ?? this.walletId));
+  final String? walletType; // cash | bank | ewallet
+  const ReportQuery({this.period = 'month', this.offset = 0, this.walletId, this.walletType});
+  Map<String, dynamic> toQuery() => {
+        'period': period,
+        'offset': '$offset',
+        if (walletId != null) 'wallet_id': walletId,
+        if (walletType != null) 'wallet_type': walletType,
+      };
+  ReportQuery copy({
+    String? period,
+    int? offset,
+    String? walletId,
+    String? walletType,
+    bool clearWallet = false,
+  }) =>
+      ReportQuery(
+        period: period ?? this.period,
+        offset: offset ?? this.offset,
+        walletId: clearWallet ? null : (walletId ?? this.walletId),
+        walletType: clearWallet ? null : (walletType ?? this.walletType),
+      );
 }
 
 /// Báo cáo theo danh mục: biểu đồ tròn + danh sách; danh mục < 3% gộp vào "Khác" (server tính).
@@ -43,6 +60,7 @@ class _CategoryReportCardState extends State<CategoryReportCard> {
           builder: (c, data) {
             final r = Map<String, dynamic>.from(data);
             final total = (r['total'] as num).toInt();
+            final approx = r['approx'] == true;
             if (total == 0) {
               return EmptyState(
                   icon: Icons.pie_chart_outline_rounded,
@@ -90,7 +108,7 @@ class _CategoryReportCardState extends State<CategoryReportCard> {
                     )),
                     Column(mainAxisSize: MainAxisSize.min, children: [
                       Text(widget.type == 'expense' ? 'Tổng chi' : 'Tổng thu', style: TextStyle(fontSize: 11, color: context.muted)),
-                      Money(total, short: true, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      Money(total, short: true, approx: approx, style: const TextStyle(fontWeight: FontWeight.w700)),
                     ]),
                   ]),
                 ),
@@ -206,20 +224,34 @@ class BudgetBarThin extends StatelessWidget {
 
 /// 7.1 Báo cáo: theo danh mục, xu hướng thu/chi, so sánh với kỳ trước.
 class ReportScreen extends StatefulWidget {
-  const ReportScreen({super.key});
+  final String? initialPeriod;
+  final String? initialWalletType;
+  const ReportScreen({super.key, this.initialPeriod, this.initialWalletType});
   @override
   State<ReportScreen> createState() => _ReportScreenState();
 }
 
 class _ReportScreenState extends State<ReportScreen> {
-  ReportQuery q = const ReportQuery();
+  late ReportQuery q = ReportQuery(
+    period: widget.initialPeriod ?? 'month',
+    walletType: widget.initialWalletType,
+  );
   String type = 'expense';
 
   String get _label {
     final p = q.period, o = q.offset;
-    if (o == 0) return {'week': 'Tuần này', 'month': 'Tháng này', 'year': 'Năm nay'}[p]!;
-    if (o == -1) return {'week': 'Tuần trước', 'month': 'Tháng trước', 'year': 'Năm trước'}[p]!;
-    return '${-o} ${{'week': 'tuần', 'month': 'tháng', 'year': 'năm'}[p]} trước';
+    if (o == 0) {
+      return {'day': 'Hôm nay', 'week': 'Tuần này', 'month': 'Tháng này', 'year': 'Năm nay'}[p]!;
+    }
+    if (o == -1) {
+      return {'day': 'Hôm qua', 'week': 'Tuần trước', 'month': 'Tháng trước', 'year': 'Năm trước'}[p]!;
+    }
+    return '${-o} ${{'day': 'ngày', 'week': 'tuần', 'month': 'tháng', 'year': 'năm'}[p]} trước';
+  }
+
+  String? get _walletSelectorValue {
+    if (q.walletType != null) return 'type:${q.walletType}';
+    return q.walletId;
   }
 
   @override
@@ -230,6 +262,7 @@ class _ReportScreenState extends State<ReportScreen> {
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
         SegmentedButton<String>(
           segments: const [
+            ButtonSegment(value: 'day', label: Text('Ngày')),
             ButtonSegment(value: 'week', label: Text('Tuần')),
             ButtonSegment(value: 'month', label: Text('Tháng')),
             ButtonSegment(value: 'year', label: Text('Năm')),
@@ -250,15 +283,25 @@ class _ReportScreenState extends State<ReportScreen> {
               icon: const Icon(Icons.chevron_right)),
         ]),
         DropdownButtonFormField<String?>(
-          initialValue: q.walletId,
+          initialValue: _walletSelectorValue,
           isExpanded: true,
           decoration: const InputDecoration(labelText: 'Ví', isDense: true),
           items: [
             const DropdownMenuItem(value: null, child: Text('Tất cả ví')),
+            const DropdownMenuItem(value: 'type:cash', child: Text('Loại ví: Tiền mặt')),
+            const DropdownMenuItem(value: 'type:bank', child: Text('Loại ví: Ngân hàng')),
             for (final w in d.wallets)
               DropdownMenuItem(value: w.id, child: Text(w.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
           ],
-          onChanged: (v) => setState(() => q = v == null ? q.copy(clearWallet: true) : q.copy(walletId: v)),
+          onChanged: (v) => setState(() {
+            if (v == null) {
+              q = q.copy(clearWallet: true);
+            } else if (v.startsWith('type:')) {
+              q = ReportQuery(period: q.period, offset: q.offset, walletType: v.substring(5));
+            } else {
+              q = ReportQuery(period: q.period, offset: q.offset, walletId: v);
+            }
+          }),
         ),
         const SizedBox(height: 12),
         _SummaryCompare(q: q),
@@ -288,6 +331,7 @@ class _SummaryCompare extends StatelessWidget {
       query: q.toQuery(),
       builder: (c, data) {
         final r = Map<String, dynamic>.from(data);
+        final approx = r['approx'] == true;
         final ch = Map<String, dynamic>.from(r['change_percent']);
         final prev = Map<String, dynamic>.from(r['previous']);
         Widget cell(String label, int v, double? pct, Color color, {bool lowerIsBetter = false}) => Expanded(
@@ -297,7 +341,7 @@ class _SummaryCompare extends StatelessWidget {
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
-                  child: Money(v, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 16)),
+                  child: Money(v, approx: approx, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 16)),
                 ),
                 if (pct != null)
                   Text('${pct >= 0 ? '▲' : '▼'} ${fmtPercent(pct.abs())}',
@@ -325,7 +369,10 @@ class _SummaryCompare extends StatelessWidget {
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Money((r['net'] as num).toInt(),
-                        sign: true, colored: true, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                        approx: approx,
+                        sign: true,
+                        colored: true,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                   ),
                 ),
               ]),
@@ -362,7 +409,8 @@ class _TrendChartState extends State<_TrendChart> {
 
   /// Các cách nhóm hợp lý cho từng kỳ (UC14: theo ngày, tuần hoặc tháng).
   static List<String> _options(String period) => switch (period) {
-        'week' => const ['day'],
+      'day' => const ['day'],
+      'week' => const ['day'],
         'month' => const ['day', 'week'],
         'year' => const ['week', 'month'],
         _ => const ['day', 'week', 'month'],
