@@ -19,7 +19,8 @@ class AccountRoutes {
 
   Future<Response> _me(Request req) async {
     final u = await c.db.one(
-        'SELECT id, full_name, email, created_at FROM users WHERE id = @u', {'u': req.userId});
+        'SELECT id, full_name, email, phone, terms_accepted_at, terms_version, created_at FROM users WHERE id = @u',
+        {'u': req.userId});
     if (u == null) throw ApiError.unauthorized();
     return jsonOk({
       ...clean(u),

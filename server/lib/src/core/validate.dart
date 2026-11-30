@@ -5,6 +5,16 @@ final _uuidRe = RegExp(
 final _ctrlRe = RegExp('[\\u0000-\\u001F\\u007F-\\u009F\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069]');
 final _spaceRe = RegExp(r'\s+');
 final emailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+final _vnPhoneRe = RegExp(r'^(?:0|\+84)([35789]\d{8})$');
+
+/// Chuẩn hóa SĐT di động Việt Nam ("0912345678" hoặc "+84912345678") về "+84912345678"; sai trả về null.
+String? normalizeVnPhone(String? raw) {
+  if (raw == null) return null;
+  final compact = raw.replaceAll(_spaceRe, '');
+  final m = _vnPhoneRe.firstMatch(compact);
+  if (m == null) return null;
+  return '+84${m.group(1)}';
+}
 
 /// Giới hạn số tiền một giao dịch: 10 tỷ đồng (khớp CHECK trong CSDL).
 const maxAmount = 10000000000;

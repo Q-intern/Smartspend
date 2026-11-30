@@ -58,14 +58,34 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     _set(await vault.hasPin() ? SessionStatus.locked : SessionStatus.setupLock);
   }
 
-  Future<void> login(String email, String password) async {
-    final r = await api.post('/auth/login', {'email': email.trim(), 'password': password, 'device_name': _device()});
+  Future<void> login(String identifier, String password) async {
+    final cleanId = identifier.trim();
+    final r = await api.post('/auth/login', {
+      'identifier': cleanId,
+      'email': cleanId,
+      'password': password,
+      'device_name': _device(),
+    });
     await _afterAuth(r);
   }
 
-  Future<void> register(String name, String email, String password) async {
-    final r = await api.post('/auth/register',
-        {'full_name': name.trim(), 'email': email.trim(), 'password': password, 'device_name': _device()});
+  Future<void> register(
+    String name,
+    String email,
+    String phone,
+    String password, {
+    required bool termsAccepted,
+    String termsVersion = '2026-11-30',
+  }) async {
+    final r = await api.post('/auth/register', {
+      'full_name': name.trim(),
+      'email': email.trim().toLowerCase(),
+      'phone': phone.trim(),
+      'password': password,
+      'terms_accepted': termsAccepted,
+      'terms_version': termsVersion,
+      'device_name': _device(),
+    });
     await _afterAuth(r);
   }
 

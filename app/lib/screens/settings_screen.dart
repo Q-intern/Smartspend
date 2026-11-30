@@ -7,6 +7,7 @@ import '../state/app_data.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
 import 'category_screens.dart';
+import 'auth_screens.dart';
 import 'lock_screens.dart';
 import 'report_screen.dart';
 import 'wallet_screens.dart';
@@ -67,7 +68,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: ListTile(
             leading: CircleAvatar(child: Text(((d.me?['full_name'] as String?) ?? '?').trim().characters.first.toUpperCase())),
             title: Text(d.me?['full_name'] ?? ''),
-            subtitle: Text(d.me?['email'] ?? ''),
+            subtitle: Text([
+              if ((d.me?['email'] as String?)?.isNotEmpty == true) d.me!['email'] as String,
+              if ((d.me?['phone'] as String?)?.isNotEmpty == true) formatLocalVnPhone(d.me!['phone'] as String),
+            ].join(' · ')),
           ),
         ),
         const SectionTitle('Bảo mật'),

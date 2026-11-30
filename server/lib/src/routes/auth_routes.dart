@@ -10,7 +10,7 @@ import '../core/rate_limit.dart';
 import '../core/security.dart';
 import '../core/validate.dart';
 
-/// UC01 Đăng ký, UC02 Đăng nhập / duy trì / kết thúc phiên.
+/// UC01 Đăng ký (Email + SĐT + bằng chứng đồng ý điều khoản), UC02 Đăng nhập (Email hoặc SĐT) / phiên.
 class AuthRoutes {
   final AppContext c;
   AuthRoutes(this.c)
@@ -18,10 +18,9 @@ class AuthRoutes {
         _loginByIp = RateLimiter(c.config.loginPer15Min, const Duration(minutes: 15));
 
   final RateLimiter _registerByIp;
-  // Giới hạn số lần đăng nhập theo IP (chống dò mật khẩu). Cả lớp chung Wi-Fi bị tính là một IP: tăng khi demo.
   final RateLimiter _loginByIp;
-  // Đếm sai cho email không tồn tại, để phản hồi giống hệt email có thật.
-  final _unknownEmailFails = RateLimiter(5, const Duration(minutes: 15));
+  // Đếm sai cho định danh không tồn tại, để phản hồi giống hệt tài khoản có thật.
+  final _unknownIdFails = RateLimiter(5, const Duration(minutes: 15));
 
   static const _genericLoginError = 'Email hoặc mật khẩu không đúng';
   static const _lockedMessage = 'Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.';
@@ -38,28 +37,59 @@ class AuthRoutes {
     }
     final f = Fields(await readJson(req));
     final name = f.str('full_name', max: 100, label: 'Họ tên', noAngle: true);
-    final email = f.str('email', max: 255, label: 'Email').toLowerCase();
-    if (!emailRe.hasMatch(email)) throw ApiError.badRequest('Email không đúng định dạng');
+    final email = f.str('email', max: 255, label: 'Email').trim().toLowerCase();
+    if (!emailRe.hasMatch(email)) throw ApiError.badRequest('Email không đúng định dạng', 'invalid_email');
+
+    final rawPhone = f.body['phone'] is String ? (f.body['phone'] as String).trim() : '';
+    final phone = normalizeVnPhone(rawPhone);
+    if (phone == null) {
+      throw ApiError.badRequest(
+        'Số điện thoại di động Việt Nam không đúng định dạng (10 số bắt đầu bằng 0 hoặc +84 kèm 9 số)',
+        'invalid_phone',
+      );
+    }
+
     final pw = f.body['password'] is String ? f.body['password'] as String : '';
     final problem = passwordProblem(pw);
     if (problem != null) throw ApiError.badRequest(problem, 'weak_password');
+
+    final accepted = f.body['terms_accepted'] == true;
+    if (!accepted) {
+      throw ApiError.badRequest('Bạn cần đồng ý để tiếp tục', 'terms_required');
+    }
+    final termsVersion = f.optStr('terms_version', max: 32, label: 'Phiên bản điều khoản') ?? '2026-11-30';
     final device = f.optStr('device_name', max: 100);
 
-    final exists = await c.db.one('SELECT 1 FROM users WHERE lower(email) = @e', {'e': email});
-    if (exists != null) throw ApiError.conflict('Email đã được sử dụng', 'email_taken');
+    final emailExists = await c.db.one('SELECT 1 FROM users WHERE lower(email) = @e', {'e': email});
+    if (emailExists != null) throw ApiError.conflict('Email đã được sử dụng', 'email_taken');
+
+    final phoneExists = await c.db.one('SELECT 1 FROM users WHERE phone = @p', {'p': phone});
+    if (phoneExists != null) throw ApiError.conflict('Số điện thoại đã được sử dụng', 'phone_taken');
 
     final hash = await hashPassword(pw);
-    final result = await c.db.tx((s) async {
-      final u = await s.row(
-          'INSERT INTO users (full_name, email, password_hash) VALUES (@n, @e, @h) '
-          'RETURNING id, full_name, email, created_at',
-          {'n': name, 'e': email, 'h': hash});
-      await s.run('SELECT init_user_data(@id)', {'id': u!['id']});
-      final tokens = await _issueTokens(s, u['id'] as String, device, null)
-        ..remove('_rid');
-      return {'user': clean(u), ...tokens};
-    });
-    return jsonOk(result, status: 201);
+    try {
+      final result = await c.db.tx((s) async {
+        final u = await s.row(
+          'INSERT INTO users (full_name, email, phone, password_hash, terms_accepted_at, terms_version) '
+          'VALUES (@n, @e, @p, @h, now(), @tv) '
+          'RETURNING id, full_name, email, phone, terms_accepted_at, terms_version, created_at',
+          {'n': name, 'e': email, 'p': phone, 'h': hash, 'tv': termsVersion},
+        );
+        await s.run('SELECT init_user_data(@id)', {'id': u!['id']});
+        final tokens = await _issueTokens(s, u['id'] as String, device, null)..remove('_rid');
+        return {'user': clean(u), ...tokens};
+      });
+      return jsonOk(result, status: 201);
+    } on ServerException catch (e) {
+      if (e.code == '23505') {
+        final constraint = e.constraintName ?? '';
+        if (constraint.contains('phone')) {
+          throw ApiError.conflict('Số điện thoại đã được sử dụng', 'phone_taken');
+        }
+        throw ApiError.conflict('Email đã được sử dụng', 'email_taken');
+      }
+      rethrow;
+    }
   }
 
   Future<Response> _login(Request req) async {
@@ -67,53 +97,75 @@ class AuthRoutes {
       throw ApiError(429, 'rate_limited', 'Bạn thao tác quá nhanh, vui lòng thử lại sau');
     }
     final f = Fields(await readJson(req));
-    final email = (f.body['email'] is String ? f.body['email'] as String : '').trim().toLowerCase();
+    final rawId = (f.body['identifier'] is String
+            ? f.body['identifier'] as String
+            : (f.body['email'] is String ? f.body['email'] as String : ''))
+        .trim();
     final pw = f.body['password'] is String ? f.body['password'] as String : '';
     final device = f.optStr('device_name', max: 100);
-    if (email.isEmpty || pw.isEmpty || email.length > 255 || pw.length > 200) {
+    if (rawId.isEmpty || pw.isEmpty || rawId.length > 255 || pw.length > 200) {
       throw ApiError(401, 'invalid_credentials', _genericLoginError);
     }
 
-    final u = await c.db.one(
-        'SELECT id, full_name, email, password_hash, failed_login_count, '
+    final isEmail = rawId.contains('@');
+    final normEmail = isEmail ? rawId.toLowerCase() : null;
+    final normPhone = isEmail ? null : normalizeVnPhone(rawId);
+    final rateKey = normEmail ?? normPhone ?? rawId.toLowerCase();
+
+    Map<String, dynamic>? u;
+    if (normEmail != null) {
+      u = await c.db.one(
+        'SELECT id, full_name, email, phone, password_hash, failed_login_count, '
         '(locked_until IS NOT NULL AND locked_until > now()) AS locked '
         'FROM users WHERE lower(email) = @e',
-        {'e': email});
+        {'e': normEmail},
+      );
+    } else if (normPhone != null) {
+      u = await c.db.one(
+        'SELECT id, full_name, email, phone, password_hash, failed_login_count, '
+        '(locked_until IS NOT NULL AND locked_until > now()) AS locked '
+        'FROM users WHERE phone = @p',
+        {'p': normPhone},
+      );
+    }
 
     if (u == null) {
       await verifyPassword(pw, await dummyHash);
-      if (_unknownEmailFails.count(email) >= 5) {
+      if (_unknownIdFails.count(rateKey) >= 5) {
         throw ApiError(429, 'login_locked', _lockedMessage);
       }
-      _unknownEmailFails.hit(email);
-      // Lần sai thứ 5 báo bị khóa ngay, giống hệt email có thật.
-      if (_unknownEmailFails.count(email) >= 5) {
+      _unknownIdFails.hit(rateKey);
+      if (_unknownIdFails.count(rateKey) >= 5) {
         throw ApiError(429, 'login_locked', _lockedMessage);
       }
       throw ApiError(401, 'invalid_credentials', _genericLoginError);
     }
-    if (u['locked'] == true) throw ApiError(429, 'login_locked', _lockedMessage);
+    final user = u;
+    if (user['locked'] == true) throw ApiError(429, 'login_locked', _lockedMessage);
 
-    final ok = await verifyPassword(pw, u['password_hash'] as String);
+    final ok = await verifyPassword(pw, user['password_hash'] as String);
     if (!ok) {
       final r = await c.db.one(
-          'UPDATE users SET '
-          'failed_login_count = CASE WHEN failed_login_count + 1 >= 5 THEN 0 ELSE failed_login_count + 1 END, '
-          "locked_until = CASE WHEN failed_login_count + 1 >= 5 THEN now() + interval '15 minutes' ELSE locked_until END "
-          'WHERE id = @id RETURNING (locked_until IS NOT NULL AND locked_until > now()) AS locked',
-          {'id': u['id']});
-      // Lần sai thứ 5 vừa khóa tài khoản: báo luôn để người dùng không thử tiếp vô ích.
+        'UPDATE users SET '
+        'failed_login_count = CASE WHEN failed_login_count + 1 >= 5 THEN 0 ELSE failed_login_count + 1 END, '
+        "locked_until = CASE WHEN failed_login_count + 1 >= 5 THEN now() + interval '15 minutes' ELSE locked_until END "
+        'WHERE id = @id RETURNING (locked_until IS NOT NULL AND locked_until > now()) AS locked',
+        {'id': user['id']},
+      );
       if (r?['locked'] == true) throw ApiError(429, 'login_locked', _lockedMessage);
       throw ApiError(401, 'invalid_credentials', _genericLoginError);
     }
 
     final result = await c.db.tx((s) async {
-      await s.run('UPDATE users SET failed_login_count = 0, locked_until = NULL WHERE id = @id',
-          {'id': u['id']});
-      final tokens = await _issueTokens(s, u['id'] as String, device, null)
-        ..remove('_rid');
+      await s.run('UPDATE users SET failed_login_count = 0, locked_until = NULL WHERE id = @id', {'id': user['id']});
+      final tokens = await _issueTokens(s, user['id'] as String, device, null)..remove('_rid');
       return {
-        'user': {'id': u['id'], 'full_name': u['full_name'], 'email': u['email']},
+        'user': {
+          'id': user['id'],
+          'full_name': user['full_name'],
+          'email': user['email'],
+          'phone': user['phone'],
+        },
         ...tokens,
       };
     });
@@ -133,7 +185,6 @@ class AuthRoutes {
           {'h': hash});
       if (row == null) return ApiError.unauthorized();
       if (row['revoked_at'] != null) {
-        // Token cũ bị dùng lại -> có thể đã bị đánh cắp: hủy toàn bộ phiên của tài khoản.
         await s.run(
             'UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = @u AND revoked_at IS NULL',
             {'u': row['user_id']});

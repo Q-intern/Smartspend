@@ -41,12 +41,21 @@ class Api {
   Future<http.Response> upload(String txId, List<int> bytes) => http.post(Uri.parse('$base/transactions/$txId/attachments'),
       headers: {'authorization': 'Bearer $access', 'content-type': 'application/octet-stream'}, body: bytes);
 
-  static Future<Api> register([String? email]) async {
+  static int _phoneSeq = 0;
+  static String uniquePhone() {
+    final n = ((DateTime.now().microsecondsSinceEpoch + (++_phoneSeq) * 97) % 100000000).toString().padLeft(8, '0');
+    return '09$n';
+  }
+
+  static Future<Api> register([String? email, String? phone]) async {
     final a = Api();
     final (s, b) = await a.post('/auth/register', {
       'full_name': 'Người Thử ${rnd.nextInt(9999)}',
       'email': email ?? 'test${DateTime.now().microsecondsSinceEpoch}${rnd.nextInt(999)}@example.com',
+      'phone': phone ?? uniquePhone(),
       'password': 'matkhau123',
+      'terms_accepted': true,
+      'terms_version': '2026-11-30',
     });
     expect(s, 201, reason: '$b');
     a.access = b['access_token'];
@@ -83,17 +92,78 @@ Future<Map<String, dynamic>> addTx(Api a, {required String wallet, required Stri
 
 void main() {
   group('1.1 Đăng ký', () {
-    test('mật khẩu yếu bị từ chối, email trùng bị từ chối', () async {
+    test('mật khẩu yếu, SĐT sai, chưa đồng ý điều khoản, email/SĐT trùng đều bị từ chối; hợp lệ lưu chuẩn hóa', () async {
       final a = Api();
-      var (s, b) = await a.post('/auth/register', {'full_name': 'A', 'email': 'x@y.vn', 'password': 'abcdefgh'});
+      var (s, b) = await a.post('/auth/register', {
+        'full_name': 'A',
+        'email': 'x@y.vn',
+        'phone': Api.uniquePhone(),
+        'password': 'abcdefgh',
+        'terms_accepted': true,
+      });
       expect(s, 400);
       expect(b['error']['code'], 'weak_password');
-      (s, b) = await a.post('/auth/register', {'full_name': 'A', 'email': 'sai-dinh-dang', 'password': 'abc12345'});
+
+      (s, b) = await a.post('/auth/register', {
+        'full_name': 'A',
+        'email': 'sai-dinh-dang',
+        'phone': Api.uniquePhone(),
+        'password': 'abc12345',
+        'terms_accepted': true,
+      });
       expect(s, 400);
+
+      // Sai định dạng SĐT
+      (s, b) = await a.post('/auth/register', {
+        'full_name': 'A',
+        'email': 'ok${uid()}@example.com',
+        'phone': '012345',
+        'password': 'abc12345',
+        'terms_accepted': true,
+      });
+      expect([s, b['error']['code']], [400, 'invalid_phone']);
+
+      // Chưa tích đồng ý điều khoản
+      (s, b) = await a.post('/auth/register', {
+        'full_name': 'A',
+        'email': 'ok${uid()}@example.com',
+        'phone': Api.uniquePhone(),
+        'password': 'abc12345',
+        'terms_accepted': false,
+      });
+      expect([s, b['error']['code']], [400, 'terms_required']);
+
+      // Hợp lệ: chuẩn hóa SĐT về +84..., lưu thời điểm và phiên bản đồng ý, đăng nhập được bằng cả SĐT
       final email = 'dup${DateTime.now().microsecondsSinceEpoch}@example.com';
-      await Api.register(email);
-      (s, b) = await a.post('/auth/register', {'full_name': 'B', 'email': email.toUpperCase(), 'password': 'abc12345'});
-      expect(s, 409);
+      final localPhone = Api.uniquePhone();
+      final reg = await Api.register(email, localPhone);
+      expect(reg.user!['phone'], '+84${localPhone.substring(1)}');
+      expect(reg.user!['terms_version'], '2026-11-30');
+      expect(reg.user!['terms_accepted_at'], isNotNull);
+
+      // Email trùng -> 409 email_taken
+      (s, b) = await a.post('/auth/register', {
+        'full_name': 'B',
+        'email': email.toUpperCase(),
+        'phone': Api.uniquePhone(),
+        'password': 'abc12345',
+        'terms_accepted': true,
+      });
+      expect([s, b['error']['code']], [409, 'email_taken']);
+
+      // SĐT trùng (dù gửi dạng +84 hay 0...) -> 409 phone_taken
+      (s, b) = await a.post('/auth/register', {
+        'full_name': 'C',
+        'email': 'other${uid()}@example.com',
+        'phone': '+84${localPhone.substring(1)}',
+        'password': 'abc12345',
+        'terms_accepted': true,
+      });
+      expect([s, b['error']['code']], [409, 'phone_taken']);
+
+      // Đăng nhập bằng SĐT dạng 0...
+      (s, b) = await a.post('/auth/login', {'identifier': localPhone, 'password': 'matkhau123'});
+      expect(s, 200);
     });
 
     test('tạo sẵn 12 danh mục mặc định và ví Tiền mặt', () async {
@@ -881,6 +951,76 @@ void main() {
       expect(s, 200);
       (s, b) = await a.get('/reports/summary?period=custom&from=abc&to=2026-12-31');
       expect(s, 400);
+    });
+  });
+
+  group('Mục 10 & 11: Ví đa tiền tệ, tỷ giá và Chuyển tiền giữa các ví', () {
+    test('tạo ví USD, khóa tiền tệ khi đã có giao dịch, chuyển tiền khác tiền tệ cập nhật đúng 2 ví & không tính vào Thu/Chi/Báo cáo/Ngân sách',
+        () async {
+      final a = await Api.register();
+      final cash = await cashWallet(a);
+      await a.post('/wallets/${cash['id']}/adjust', {'balance': 2000000});
+      await a.post('/budgets', {'name': 'NS tháng', 'amount_limit': 1000000, 'period': 'month'});
+
+      // Tạo ví USD với tỷ giá 1 USD = 25.000₫ -> rate_hundredths = 2.500.000, tắt tính vào tổng tài sản
+      var (s, usdW) = await a.post('/wallets', {
+        'name': 'Tài khoản USD',
+        'type': 'bank',
+        'currency': 'USD',
+        'exchange_rate_hundredths': 2500000,
+        'note': 'Quỹ ngoại tệ',
+        'include_in_total': false,
+      });
+      expect(s, 201, reason: '$usdW');
+      final usdId = usdW['id'] as String;
+
+      // Chuyển 500.000₫ từ Tiền mặt sang Tài khoản USD, nhận 20,00 USD (2000 cents)
+      var (ts, tr) = await a.post('/transfers', {
+        'from_wallet_id': cash['id'],
+        'to_wallet_id': usdId,
+        'amount': 500000,
+        'to_amount': 2000,
+        'note': 'Đổi USD',
+      });
+      expect(ts, 201, reason: '$tr');
+      final trId = tr['id'] as String;
+
+      // Ví đã có giao dịch chuyển tiền -> không cho đổi đơn vị tiền tệ và không cho xóa
+      var (ps, pb) = await a.patch('/wallets/$usdId', {'currency': 'EUR', 'exchange_rate_hundredths': 2700000});
+      expect([ps, pb['error']['code']], [409, 'currency_locked']);
+      expect((await a.delete('/wallets/$usdId')).$1, 409);
+
+      // Kiểm tra số dư 2 ví và tổng số dư (Tài khoản USD đang tắt include_in_total -> tổng còn 1.500.000₫)
+      var (_, wList) = await a.get('/wallets');
+      final wItems = (wList['items'] as List).cast<Map<String, dynamic>>();
+      expect(wItems.firstWhere((w) => w['id'] == cash['id'])['balance'], 1500000);
+      expect(wItems.firstWhere((w) => w['id'] == usdId)['balance'], 2000);
+      expect(wList['total_balance'], 1500000);
+
+      // Chuyển tiền KHÔNG lọt vào Thu/Chi/Chênh lệch/Báo cáo/Ngân sách
+      final (_, ov) = await a.get('/reports/overview');
+      expect(ov['month']['income'], 0);
+      expect(ov['month']['expense'], 0);
+      expect(ov['month']['net'], 0);
+      expect(ov['main_budget']['spent'], 0);
+      final (_, catRep) = await a.get('/reports/categories?period=month&type=expense');
+      expect(catRep['total'], 0);
+
+      // Sửa giao dịch chuyển tiền thành 750.000₫ -> 30,00 USD (3000 cents)
+      (ts, tr) = await a.patch('/transfers/$trId', {'amount': 750000, 'to_amount': 3000});
+      expect(ts, 200);
+      (_, wList) = await a.get('/wallets');
+      final wItems2 = (wList['items'] as List).cast<Map<String, dynamic>>();
+      expect(wItems2.firstWhere((w) => w['id'] == cash['id'])['balance'], 1250000);
+      expect(wItems2.firstWhere((w) => w['id'] == usdId)['balance'], 3000);
+
+      // Xóa giao dịch chuyển tiền -> hoàn lại cả 2 đầu
+      (ts, _) = await a.delete('/transfers/$trId');
+      expect(ts, 200);
+      (_, wList) = await a.get('/wallets');
+      final wItems3 = (wList['items'] as List).cast<Map<String, dynamic>>();
+      expect(wItems3.firstWhere((w) => w['id'] == cash['id'])['balance'], 2000000);
+      expect(wItems3.firstWhere((w) => w['id'] == usdId)['balance'], 0);
     });
   });
 }

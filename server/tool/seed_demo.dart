@@ -32,7 +32,14 @@ Future<void> main(List<String> args) async {
   final pw = args.length > 1 ? args[1] : 'demo1234';
   var res = await http.post(Uri.parse('$base/auth/register'),
       headers: {'content-type': 'application/json'},
-      body: jsonEncode({'full_name': 'Nguyễn Minh Anh', 'email': email, 'password': pw}));
+      body: jsonEncode({
+        'full_name': 'Nguyễn Minh Anh',
+        'email': email,
+        'phone': '0901234567',
+        'password': pw,
+        'terms_accepted': true,
+        'terms_version': '2026-11-30',
+      }));
   if (res.statusCode == 409) {
     stdout.writeln('Tài khoản $email đã tồn tại, bỏ qua.');
     return;
