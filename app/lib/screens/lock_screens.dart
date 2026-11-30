@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/theme.dart';
-import '../core/vault.dart';
 import '../state/session.dart';
 
 /// Bàn phím PIN 6 số.
@@ -90,7 +89,8 @@ class _Key extends StatelessWidget {
       );
 }
 
-/// Màn hình khóa: mỗi lần mở app hoặc quay lại sau hơn 60 giây.
+/// Màn hình khóa: chỉ nhập PIN đúng 1 lần (kèm sinh trắc học nếu bật).
+/// Nhập sai chỉ báo lỗi và xóa ô để nhập lại, không bao giờ đẩy sang luồng tạo PIN.
 class LockScreen extends StatefulWidget {
   const LockScreen({super.key});
   @override
@@ -161,7 +161,7 @@ class _LockScreenState extends State<LockScreen> {
               PinPad(value: _pin, onChanged: _onChanged, error: _error, onBiometric: _bio ? _tryBio : null),
               const SizedBox(height: 16),
               TextButton(
-                onPressed: () => s.logout(message: 'Đăng nhập lại để đặt mã PIN mới.'),
+                onPressed: () => s.logout(resetPin: true, message: 'Đăng nhập lại bằng mật khẩu để đặt mã PIN mới.'),
                 child: const Text('Quên PIN? Đăng nhập lại'),
               ),
             ]),
@@ -172,9 +172,9 @@ class _LockScreenState extends State<LockScreen> {
   }
 }
 
-/// Thiết lập khóa sau lần đăng nhập đầu tiên: PIN 6 số + sinh trắc học (nếu máy hỗ trợ).
+/// Thiết lập khóa khi tài khoản chưa có PIN trên thiết bị (hoặc đổi PIN trong Cài đặt).
+/// Hai lần nhập không khớp: báo lỗi rõ ràng và quay lại bước nhập đầu, không thoát luồng.
 class SetupLockScreen extends StatefulWidget {
-  /// Dùng lại để đổi PIN trong Cài đặt.
   final bool changeOnly;
   const SetupLockScreen({super.key, this.changeOnly = false});
   @override
@@ -183,12 +183,13 @@ class SetupLockScreen extends StatefulWidget {
 
 class _SetupLockScreenState extends State<SetupLockScreen> {
   String _first = '', _pin = '';
+  String? _errorMessage;
   bool _confirming = false, _error = false, _bioAvailable = false, _bio = true, _saving = false;
 
   @override
   void initState() {
     super.initState();
-    Vault v = context.read<Session>().vault;
+    final v = context.read<Session>().vault;
     v.biometricAvailable().then((a) => mounted ? setState(() => _bioAvailable = a) : null);
   }
 
@@ -196,6 +197,7 @@ class _SetupLockScreenState extends State<SetupLockScreen> {
     setState(() {
       _pin = v;
       _error = false;
+      _errorMessage = null;
     });
     if (v.length < 6) return;
     if (!_confirming) {
@@ -203,6 +205,7 @@ class _SetupLockScreenState extends State<SetupLockScreen> {
         setState(() {
           _pin = '';
           _error = true;
+          _errorMessage = 'Mã PIN quá dễ đoán, hãy chọn mã khác';
         });
         return;
       }
@@ -220,6 +223,7 @@ class _SetupLockScreenState extends State<SetupLockScreen> {
         _first = '';
         _confirming = false;
         _error = true;
+        _errorMessage = 'Hai lần nhập mã PIN không khớp, hãy nhập lại';
       });
       return;
     }
@@ -242,8 +246,10 @@ class _SetupLockScreenState extends State<SetupLockScreen> {
   Widget build(BuildContext context) {
     final title = _confirming ? 'Nhập lại mã PIN' : (widget.changeOnly ? 'Mã PIN mới' : 'Tạo mã PIN 6 số');
     final sub = _error
-        ? (_confirming ? '' : 'PIN quá dễ đoán hoặc không khớp, hãy thử lại')
-        : 'PIN dùng để mở khóa app và bảo vệ dữ liệu trên máy';
+        ? (_errorMessage ?? 'PIN không hợp lệ, hãy thử lại')
+        : (_confirming
+            ? 'Nhập lại mã PIN vừa chọn để xác nhận'
+            : 'PIN dùng để mở khóa app và bảo vệ dữ liệu trên máy');
     return Scaffold(
       appBar: widget.changeOnly ? AppBar(title: const Text('Đổi mã PIN')) : null,
       body: SafeArea(

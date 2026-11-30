@@ -12,7 +12,7 @@ import '../core/vault.dart';
 
 enum SessionStatus { loading, loggedOut, setupLock, locked, ready }
 
-/// Trạng thái đăng nhập và khóa ứng dụng (UC01, UC02, UC03).
+/// Trạng thái đăng nhập và khóa ứng dụng (UC01, UC02, UC03 & Mục 9).
 class Session extends ChangeNotifier with WidgetsBindingObserver {
   final TokenStore tokens;
   final ApiClient api;
@@ -26,20 +26,20 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   SessionStatus status = SessionStatus.loading;
-  String? message; // thông báo hiển thị ở màn hình đăng nhập
-  bool obscured = false; // che nội dung trong màn hình đa nhiệm
+  String? message;
+  bool obscured = false;
   bool rootedWarning = false;
-  Map<String, dynamic>? pendingLink; // liên kết từ thông báo, mở sau khi xác thực
+  Map<String, dynamic>? pendingLink;
   DateTime? _backgroundAt;
   bool _loggingOut = false;
 
-  /// Bấm vào thông báo: ghi nhớ màn hình đích; app mở màn hình đó ngay nếu đang mở khóa, hoặc sau khi xác thực.
   void openLink(Map<String, dynamic> data) {
     pendingLink = data;
     notifyListeners();
   }
 
   void _set(SessionStatus s) {
+    if (status == s) return;
     status = s;
     notifyListeners();
   }
@@ -48,9 +48,28 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     rootedWarning = await _looksRooted();
     final rt = await tokens.readRefresh();
     if (rt == null) {
-      await vault.wipe(); // dữ liệu sót lại của phiên cũ (vd cài lại app trên iOS)
+      vault.lock();
       return _set(SessionStatus.loggedOut);
     }
+
+    var uid = await tokens.readUserId();
+    if (uid == null || uid.isEmpty) {
+      final refreshed = await api.refresh();
+      if (!refreshed && api.refreshRejected) {
+        return logout(message: 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
+      }
+      uid = extractJwtUserId(tokens.accessToken);
+      if (uid != null && uid.isNotEmpty) {
+        await tokens.saveUserId(uid);
+      }
+    }
+
+    if (uid != null && uid.isNotEmpty) {
+      await vault.bindUser(uid);
+    } else {
+      vault.useLegacyFallback();
+    }
+
     if (await vault.hasLockDisabled()) {
       await vault.unlockWithoutLock();
       return _enterReady();
@@ -89,10 +108,34 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     await _afterAuth(r);
   }
 
+  /// Sau khi xác thực bằng mật khẩu (đăng nhập hoặc đăng ký):
+  /// - Gắn kho PIN đúng theo ID tài khoản.
+  /// - Tài khoản ĐÃ có PIN (hoặc đã tắt khóa) trên thiết bị này: vào thẳng app, KHÔNG bắt tạo/nhập lại PIN.
+  /// - Tài khoản CHƯA có PIN trên thiết bị này: chuyển sang luồng tạo PIN đúng 1 lần.
   Future<void> _afterAuth(dynamic r) async {
-    await tokens.save(r['access_token'] as String, r['refresh_token'] as String);
+    final access = r['access_token'] as String;
+    final refresh = r['refresh_token'] as String;
+    final userMap = r['user'];
+    final userId = (userMap is Map ? userMap['id'] as String? : null) ?? extractJwtUserId(access);
+
+    await tokens.save(access, refresh, userId: userId);
     message = null;
-    // Sau lần đăng nhập đầu tiên, bắt buộc thiết lập khóa (PIN + sinh trắc học).
+
+    if (userId != null && userId.isNotEmpty) {
+      await vault.bindUser(userId);
+    }
+    await vault.resetFailedAttempts();
+
+    if (await vault.hasLockDisabled()) {
+      await vault.unlockWithoutLock();
+      await _enterReady();
+      return;
+    }
+    if (await vault.hasPin()) {
+      await vault.unlockAfterPasswordAuth();
+      await _enterReady();
+      return;
+    }
     _set(SessionStatus.setupLock);
   }
 
@@ -102,7 +145,7 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     await _enterReady();
   }
 
-  /// Trả về null nếu đúng, ngược lại số lần thử còn lại. Hết lượt thì buộc đăng nhập lại.
+  /// Trả về null nếu đúng, ngược lại số lần thử còn lại. Hết lượt thì xóa PIN tài khoản đó và buộc đăng nhập lại.
   Future<int?> unlockWithPin(String pin) async {
     if (await vault.unlockWithPin(pin)) {
       await _enterReady();
@@ -110,7 +153,10 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     }
     final left = AppConfig.maxPinAttempts - await vault.failedAttempts();
     if (left <= 0) {
-      await logout(message: 'Bạn đã nhập sai PIN 5 lần. Vui lòng đăng nhập lại bằng mật khẩu.');
+      await logout(
+        resetPin: true,
+        message: 'Bạn đã nhập sai PIN 5 lần. Vui lòng đăng nhập lại bằng mật khẩu để đặt PIN mới.',
+      );
       return 0;
     }
     return left;
@@ -128,16 +174,19 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     obscured = false;
     if (tokens.accessToken == null) {
       final ok = await api.refresh();
-      // Server từ chối refresh token (hết hạn, bị thu hồi) thì phải đăng nhập lại;
-      // chỉ mất mạng thì vẫn vào app với dữ liệu đệm.
-      if (!ok && api.refreshRejected) return logout(message: 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
+      if (!ok && api.refreshRejected) {
+        return logout(message: 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
+      }
+      final uid = extractJwtUserId(tokens.accessToken);
+      if (uid != null && uid.isNotEmpty) {
+        await tokens.saveUserId(uid);
+        await vault.bindUser(uid);
+      }
     }
     _set(SessionStatus.ready);
     push.register();
   }
 
-  /// Khóa app (bấm nút khóa, hoặc quay lại sau hơn 60 giây ở nền). Chỉ khóa khi đã đặt PIN.
-  /// Trả về true nếu đã khóa; false nếu không khóa được (vd người dùng đã tắt khóa ứng dụng).
   Future<bool> lockNow() async {
     if (status != SessionStatus.ready) return false;
     try {
@@ -160,9 +209,6 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
       case AppLifecycleState.inactive:
-        // "inactive" cũng xảy ra khi hộp thoại vân tay/Face ID, hộp xin quyền hay thanh thông báo hiện lên.
-        // Không che trong các trường hợp đó (trước đây gây lỗi màn hình trắng sau khi quét vân tay).
-        // Android đã có FLAG_SECURE che nội dung trong màn hình đa nhiệm nên chỉ cần che ở iOS.
         if (!Vault.authenticating && !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) _setObscured(true);
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
@@ -172,8 +218,6 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
         final since = _backgroundAt;
         _backgroundAt = null;
         if (since != null && DateTime.now().difference(since) > AppConfig.lockAfter) {
-          // Giữ lớp che cho tới khi khóa xong (kiểm tra PIN phải đọc bộ nhớ bảo mật, mất vài khung hình),
-          // để dữ liệu không lóe lên trước màn hình khóa.
           _setObscured(true);
           lockNow().whenComplete(() => _setObscured(false));
         } else {
@@ -184,8 +228,10 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Đăng xuất: hủy refresh token ở server, xóa token, khóa và toàn bộ dữ liệu cục bộ.
-  Future<void> logout({String? message}) async {
+  /// Đăng xuất: hủy refresh token ở server, xóa token và bộ nhớ đệm cục bộ.
+  /// Mặc định GIỮ NGUYÊN mã PIN đã gắn với ID tài khoản để lần đăng nhập sau không phải tạo lại;
+  /// chỉ xóa PIN của tài khoản hiện tại khi [resetPin] = true (quên PIN hoặc sai quá 5 lần).
+  Future<void> logout({String? message, bool resetPin = false}) async {
     if (_loggingOut) return;
     _loggingOut = true;
     try {
@@ -198,10 +244,15 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
       await push.unregister();
       await tokens.clear();
       await cache.wipe();
-      await vault.wipe();
+      if (resetPin) {
+        await vault.wipe();
+      } else {
+        vault.lock();
+      }
       this.message = message;
       pendingLink = null;
-      _set(SessionStatus.loggedOut);
+      status = SessionStatus.loggedOut;
+      notifyListeners();
     } finally {
       _loggingOut = false;
     }
@@ -209,7 +260,6 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
 
   String _device() => kIsWeb ? 'Web' : (defaultTargetPlatform == TargetPlatform.iOS ? 'iPhone' : 'Android');
 
-  /// Phát hiện đơn giản máy đã root/jailbreak để cảnh báo người dùng (2.1).
   static Future<bool> _looksRooted() async {
     if (kIsWeb) return false;
     const paths = [

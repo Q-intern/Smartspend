@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:smartspend/core/api_client.dart';
@@ -51,10 +52,12 @@ class _FakeRegisterApi extends ApiClient {
 
 class _FakeTokenStore extends TokenStore {
   String? savedRefresh;
+  String? savedUserId;
   @override
-  Future<void> save(String access, String refresh) async {
+  Future<void> save(String access, String refresh, {String? userId}) async {
     accessToken = access;
     savedRefresh = refresh;
+    savedUserId = userId;
   }
 }
 
@@ -75,6 +78,10 @@ void _tapRichSpan(WidgetTester tester, String spanText) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+  });
 
   test('Chuẩn hóa và hiển thị số điện thoại di động Việt Nam', () {
     expect(normalizeVnPhone('0912345678'), '+84912345678');

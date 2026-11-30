@@ -50,7 +50,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (c) => const _PinVerifySheet(),
     );
     if (ok != true && await s.vault.failedAttempts() >= AppConfig.maxPinAttempts) {
-      await s.logout(message: 'Bạn đã nhập sai PIN 5 lần. Vui lòng đăng nhập lại bằng mật khẩu.');
+      await s.logout(
+        resetPin: true,
+        message: 'Bạn đã nhập sai PIN 5 lần. Vui lòng đăng nhập lại bằng mật khẩu để đặt PIN mới.',
+      );
     }
     return ok == true;
   }
@@ -201,7 +204,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           icon: const Icon(Icons.logout),
           label: const Text('Đăng xuất'),
           onPressed: () async {
-            if (!await confirm(context, 'Đăng xuất?', 'Toàn bộ dữ liệu lưu trên máy này sẽ bị xóa.', ok: 'Đăng xuất', danger: true)) return;
+            if (!await confirm(
+              context,
+              'Đăng xuất?',
+              'Phiên đăng nhập và dữ liệu đệm trên máy sẽ được xóa. Mã PIN của bạn vẫn được giữ cho lần đăng nhập sau.',
+              ok: 'Đăng xuất',
+              danger: true,
+            )) {
+              return;
+            }
             if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
             await s.logout();
           },
