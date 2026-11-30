@@ -11,6 +11,9 @@ import 'overview_calculator.dart';
 class AppData extends ChangeNotifier {
   final ApiClient api;
   final SecureCache cache;
+  void Function(Map<String, dynamic> me)? onProfileLoaded;
+  void Function(bool granted)? onPushConsentLoaded;
+
   AppData(this.api, this.cache);
 
   Map<String, dynamic>? me;
@@ -138,6 +141,8 @@ class AppData extends ChangeNotifier {
     _applyOverview(o);
     budgets = (b['items'] as List).map((e) => Budget.fromJson(Map<String, dynamic>.from(e))).toList();
     settings = Map<String, dynamic>.from(s);
+    onPushConsentLoaded?.call(settings['push_notifications_enabled'] == true);
+    onProfileLoaded?.call(me!);
   }
 
   /// Gọi sau mỗi thay đổi giao dịch / chuyển tiền: số dư, tổng quan và ngân sách được cập nhật lại.

@@ -36,12 +36,20 @@ Future<void> main() async {
   final cache = SecureCache(vault);
   final push = PushService(api);
   final session = Session(tokens: tokens, api: api, vault: vault, cache: cache, push: push);
-  final data = AppData(api, cache);
+  final data = AppData(api, cache)
+    ..onProfileLoaded = session.checkLoadedProfileConsent
+    ..onPushConsentLoaded = (granted) {
+      push.consentGranted = granted;
+      if (granted && session.status == SessionStatus.ready) {
+        push.register();
+      } else if (!granted) {
+        push.unregister();
+      }
+    };
 
   push.onOpen = session.openLink;
-  // Có cảnh báo lúc app đang mở: cập nhật số cảnh báo chưa đọc; Android đã hiện thông báo hệ thống,
-  // nơi khác (hoặc khi không hiện được) thì báo bằng thanh thông báo trong app.
   push.onForeground = (title, body, d, shown) {
+    if (session.status != SessionStatus.ready) return;
     data.refreshSummary();
     if (!shown) {
       messengerKey.currentState?.showSnackBar(SnackBar(
@@ -90,7 +98,8 @@ class SmartSpendApp extends StatelessWidget {
       );
 }
 
-/// Cổng điều hướng theo trạng thái phiên: đăng nhập -> thiết lập khóa -> khóa -> app.
+/// Cổng kiểm tra phiên DUY NHẤT ở tầng điều hướng gốc (B2 & A4-e):
+/// Chỉ [SessionStatus.ready] mới được mount [HomeShell] hoặc tải/hiển thị dữ liệu người dùng.
 class _Gate extends StatefulWidget {
   final Widget child;
   const _Gate({required this.child});
@@ -106,9 +115,9 @@ class _GateState extends State<_Gate> {
   Widget build(BuildContext context) {
     final s = context.watch<Session>();
     if (s.status != _last) {
-      if (s.status == SessionStatus.loggedOut && _last != null) {
-        // Đăng xuất: xóa dữ liệu trong bộ nhớ.
+      if ((s.status == SessionStatus.loggedOut || s.status == SessionStatus.awaitingPin) && _last != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
           context.read<AppData>().clear();
           SecureImage.clearMemory();
         });
@@ -116,19 +125,56 @@ class _GateState extends State<_Gate> {
       }
       _last = s.status;
     }
+
     Widget body;
     switch (s.status) {
       case SessionStatus.loading:
         body = const Scaffold(body: Center(child: CircularProgressIndicator()));
       case SessionStatus.loggedOut:
-        body = Navigator(onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => const LoginScreen()));
-      case SessionStatus.setupLock:
-        body = const SetupLockScreen();
+        body = Navigator(
+          key: const ValueKey('logged_out_nav'),
+          onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => const LoginScreen()),
+        );
+      case SessionStatus.awaitingPin:
+        body = Navigator(
+          key: ValueKey('awaiting_pin_nav_${s.pendingMode.name}'),
+          onGenerateRoute: (_) => MaterialPageRoute(
+            builder: (_) => s.pendingMode == PinPendingMode.setup
+                ? const SetupLockScreen()
+                : const LockScreen(isLoginStep: true),
+          ),
+        );
+      case SessionStatus.consentGate:
+        body = Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Text('Cập nhật đồng ý điều khoản'),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: () => s.completeConsentGate(
+                      legalVersion: s.minConsentVersion,
+                      docSha256: 'sha256_pending',
+                    ),
+                    child: const Text('Đồng ý và tiếp tục'),
+                  ),
+                  TextButton(
+                    onPressed: () => s.logout(),
+                    child: const Text('Không đồng ý'),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        );
       case SessionStatus.locked:
-        // Màn hình khóa phủ lên toàn bộ app; nội dung bên dưới không được vẽ.
-        body = _everReady
-            ? Stack(children: [Offstage(child: widget.child), const LockScreen()])
-            : const LockScreen();
+        final lockNav = Navigator(
+          key: const ValueKey('locked_nav'),
+          onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => const LockScreen()),
+        );
+        body = _everReady ? Stack(children: [Offstage(child: widget.child), lockNav]) : lockNav;
       case SessionStatus.ready:
         _everReady = true;
         body = widget.child;

@@ -16,6 +16,9 @@ class PushService {
   PushService(this.api);
 
   bool _ready = false;
+  /// Công tắc đồng ý tùy chọn (A4-c): mặc định TẮT; chưa bật thì KHÔNG khởi tạo Firebase SDK và không gửi mã thiết bị.
+  bool consentGranted = false;
+  bool get isSdkInitialized => _ready;
   String? token;
   StreamSubscription? _refreshSub, _openSub, _fgSub;
 
@@ -83,8 +86,9 @@ class PushService {
     return _ready;
   }
 
-  /// Đăng ký thiết bị với server sau khi đăng nhập và mở khóa.
+  /// Đăng ký thiết bị với server sau khi đăng nhập, mở khóa VÀ người dùng đã bật đồng ý thông báo đẩy.
   Future<void> register() async {
+    if (!consentGranted) return;
     if (!await _init()) return;
     try {
       final m = FirebaseMessaging.instance;

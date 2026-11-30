@@ -24,7 +24,18 @@ class Vault {
   static const _kPlain = 'plain_key';
   static const _kKeystore = 'keystore_key';
   static const _kFails = 'pin_fails';
-  static const _allSubKeys = [_kPinSalt, _kPinHash, _kWrapSalt, _kWrapped, _kBio, _kPlain, _kKeystore, _kFails];
+  static const _kLockUntil = 'pin_lock_until_ms';
+  static const _allSubKeys = [
+    _kPinSalt,
+    _kPinHash,
+    _kWrapSalt,
+    _kWrapped,
+    _kBio,
+    _kPlain,
+    _kKeystore,
+    _kFails,
+    _kLockUntil,
+  ];
 
   final _aes = AesGcm.with256bits();
   static const kdfIterations = kIsWeb ? 20000 : 60000;
@@ -119,6 +130,7 @@ class Vault {
     await _s.write(key: _key(_kKeystore), value: base64.encode(raw));
     await _s.delete(key: _key(_kPlain));
     await _s.delete(key: _key(_kFails));
+    await _s.delete(key: _key(_kLockUntil));
   }
 
   /// Mở khóa kho dữ liệu sau khi người dùng vừa xác thực mật khẩu thành công với máy chủ
@@ -135,6 +147,8 @@ class Vault {
 
   /// Trả về true nếu đúng PIN của tài khoản hiện tại.
   Future<bool> unlockWithPin(String pin) async {
+    final lockSec = await localLockRemainingSeconds();
+    if (lockSec > 0) return false;
     final salt = await _s.read(key: _key(_kPinSalt));
     final hash = await _s.read(key: _key(_kPinHash));
     final wrapSalt = await _s.read(key: _key(_kWrapSalt));
@@ -142,7 +156,13 @@ class Vault {
     if (salt == null || hash == null || wrapSalt == null || wrapped == null) return false;
     final h = await (await _derive(pin, base64.decode(salt))).extractBytes();
     if (!_constEq(h, base64.decode(hash))) {
-      await _s.write(key: _key(_kFails), value: '${await failedAttempts() + 1}');
+      final next = await failedAttempts() + 1;
+      await _s.write(key: _key(_kFails), value: '$next');
+      final dur = localLockDurationFor(next);
+      if (dur > 0) {
+        final until = DateTime.now().add(Duration(seconds: dur)).millisecondsSinceEpoch;
+        await _s.write(key: _key(_kLockUntil), value: '$until');
+      }
       return false;
     }
     try {
@@ -151,15 +171,44 @@ class Vault {
       _dataKey = SecretKey(raw);
       await _s.write(key: _key(_kKeystore), value: base64.encode(raw));
       await _s.delete(key: _key(_kFails));
+      await _s.delete(key: _key(_kLockUntil));
       return true;
     } catch (_) {
       return false;
     }
   }
 
+  /// Thời gian khóa lũy tiến đồng nhất với máy chủ (B4).
+  static int localLockDurationFor(int failedCount) {
+    if (failedCount < 5) return 0;
+    return switch (failedCount) {
+      5 => 30,
+      6 => 60,
+      7 => 300,
+      8 => 900,
+      9 => 3600,
+      _ => -1,
+    };
+  }
+
+  Future<int> localLockRemainingSeconds() async {
+    final raw = await _s.read(key: _key(_kLockUntil));
+    final ms = int.tryParse(raw ?? '');
+    if (ms == null) return 0;
+    final diffMs = ms - DateTime.now().millisecondsSinceEpoch;
+    if (diffMs <= 0) {
+      await _s.delete(key: _key(_kLockUntil));
+      return 0;
+    }
+    return (diffMs / 1000).ceil();
+  }
+
   Future<int> failedAttempts() async => int.tryParse(await _s.read(key: _key(_kFails)) ?? '') ?? 0;
 
-  Future<void> resetFailedAttempts() => _s.delete(key: _key(_kFails));
+  Future<void> resetFailedAttempts() async {
+    await _s.delete(key: _key(_kFails));
+    await _s.delete(key: _key(_kLockUntil));
+  }
 
   Future<bool> unlockWithBiometric() async {
     if (!await biometricEnabled()) return false;
@@ -197,9 +246,13 @@ class Vault {
   Future<void> disableLock() async {
     if (!isUnlocked) return;
     await _s.write(key: _key(_kPlain), value: base64.encode(await _dataKey!.extractBytes()));
-    for (final k in [_kPinSalt, _kPinHash, _kWrapSalt, _kWrapped, _kBio, _kKeystore, _kFails]) {
+    for (final k in [_kBio, _kFails, _kLockUntil]) {
       await _s.delete(key: _key(k));
     }
+  }
+
+  Future<void> enableLock() async {
+    await _s.delete(key: _key(_kPlain));
   }
 
   Future<bool> unlockWithoutLock() async {

@@ -34,16 +34,20 @@ class _FakeRegisterApi extends ApiClient {
       }
       lastPayload = m;
       return {
+        'status': 'pin_setup_required',
+        'pin_status': 'setup_required',
+        'pin_ticket': 'pt_u_new',
+        'pin_ticket_expires_in': 300,
         'user': {
           'id': 'u_new',
           'full_name': m['full_name'],
           'email': email,
           'phone': phone,
+          'has_pin': false,
           'terms_version': m['terms_version'],
           'terms_accepted_at': '2026-11-30T10:00:00Z',
+          'age_verified_at': '2026-11-30T10:00:00Z',
         },
-        'access_token': 'acc_token',
-        'refresh_token': 'ref_token',
       };
     }
     return <String, dynamic>{};

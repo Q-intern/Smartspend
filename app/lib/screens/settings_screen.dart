@@ -30,31 +30,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _refreshLock() async {
     final v = context.read<Session>().vault;
     final hasPin = await v.hasPin();
+    final lockDisabled = await v.hasLockDisabled();
     final bio = await v.biometricEnabled();
     final avail = await v.biometricAvailable();
     if (mounted) {
       setState(() {
-        _lockOn = hasPin;
+        _lockOn = hasPin && !lockDisabled;
         _bioOn = bio;
         _bioAvail = avail;
       });
     }
   }
 
-  /// Xác thực lại bằng PIN trước thao tác nhạy cảm (đổi/tắt khóa).
+  /// Xác thực lại bằng PIN trước thao tác nhạy cảm (tắt khóa nhanh / tắt sinh trắc học).
   Future<bool> _verifyPin() async {
-    final s = context.read<Session>();
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       builder: (c) => const _PinVerifySheet(),
     );
-    if (ok != true && await s.vault.failedAttempts() >= AppConfig.maxPinAttempts) {
-      await s.logout(
-        resetPin: true,
-        message: 'Bạn đã nhập sai PIN 5 lần. Vui lòng đăng nhập lại bằng mật khẩu để đặt PIN mới.',
-      );
-    }
     return ok == true;
   }
 
@@ -89,32 +83,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ? null
                   : (v) async {
                       if (!v) {
-                        if (!await confirm(context, 'Tắt khóa ứng dụng?',
-                            'Người khác cầm điện thoại của bạn có thể xem dữ liệu tài chính. Bạn vẫn muốn tắt?',
+                        if (!await confirm(context, 'Tắt khóa khi mở lại ứng dụng?',
+                            'Khi đăng nhập mới vẫn luôn bắt buộc nhập mã PIN. Tắt tùy chọn này chỉ bỏ qua bước khóa khi mở lại phiên đang dùng trên máy này. Bạn vẫn muốn tắt?',
                             ok: 'Tắt', danger: true)) {
                           return;
                         }
                         if (!await _verifyPin()) return;
                         await s.vault.disableLock();
                       } else {
-                        if (!context.mounted) return;
-                        await Navigator.push(context, MaterialPageRoute(builder: (_) => const SetupLockScreen(changeOnly: true)));
+                        if (await s.vault.hasPin()) {
+                          await s.vault.enableLock();
+                        } else {
+                          if (!context.mounted) return;
+                          await Navigator.push(context, MaterialPageRoute(builder: (_) => const SetupLockScreen(changeOnly: true)));
+                        }
                       }
                       _refreshLock();
                     },
             ),
-            if (_lockOn == true)
-              ListTile(
-                leading: const Icon(Icons.pin_outlined),
-                title: const Text('Đổi mã PIN'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () async {
-                  if (!await _verifyPin()) return;
-                  if (!context.mounted) return;
-                  final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const SetupLockScreen(changeOnly: true)));
-                  if (ok == true && context.mounted) showInfo(context, 'Đã đổi mã PIN');
-                },
-              ),
+            ListTile(
+              leading: const Icon(Icons.pin_outlined),
+              title: const Text('Đổi mã PIN'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                final ok = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute(builder: (_) => const SetupLockScreen(changeOnly: true)),
+                );
+                if (ok == true && context.mounted) showInfo(context, 'Đã đổi mã PIN');
+                _refreshLock();
+              },
+            ),
             if (_lockOn == true && _bioAvail == true)
               SwitchListTile(
                 secondary: const Icon(Icons.fingerprint),
@@ -239,20 +238,19 @@ class _PinVerifySheetState extends State<_PinVerifySheet> {
       _err = false;
     });
     if (v.length < 6) return;
-    final vault = context.read<Session>().vault;
-    if (await vault.unlockWithPin(v)) {
+    final res = await context.read<Session>().unlockWithPin(v);
+    if (res.ok) {
       if (mounted) Navigator.pop(context, true);
       return;
     }
-    final left = AppConfig.maxPinAttempts - await vault.failedAttempts();
-    if (left <= 0) {
+    if (res.resetRequired) {
       if (mounted) Navigator.pop(context, false);
       return;
     }
     setState(() {
       _pin = '';
       _err = true;
-      _msg = 'Sai mã PIN. Còn $left lần thử.';
+      _msg = res.message ?? 'Sai mã PIN, vui lòng thử lại.';
     });
   }
 

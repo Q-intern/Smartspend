@@ -171,6 +171,18 @@ class ApiClient {
     }
   }
   Future<dynamic> post(String path, [Object? body]) => _wrap(() => dio.post(path, data: body ?? {}));
+  Future<dynamic> postWithBearer(String path, Object? body, String? bearerToken) => _wrap(
+        () => dio.post(
+          path,
+          data: body ?? {},
+          options: Options(
+            extra: {'noAuth': true},
+            headers: {
+              if (bearerToken != null && bearerToken.isNotEmpty) 'authorization': 'Bearer $bearerToken',
+            },
+          ),
+        ),
+      );
   Future<dynamic> patch(String path, Object body) => _wrap(() => dio.patch(path, data: body));
   Future<dynamic> delete(String path, {Object? body, Map<String, dynamic>? query}) =>
       _wrap(() => dio.delete(path, data: body, queryParameters: query));
