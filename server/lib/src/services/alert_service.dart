@@ -169,7 +169,7 @@ class AlertService {
   Future<bool> hasEnoughData(String userId) async {
     final r = await db.one(
         "SELECT min(occurred_at) <= now() - interval '14 days' AS ok FROM transactions "
-        "WHERE user_id = @u AND deleted_at IS NULL AND source <> 'system'",
+        "WHERE user_id = @u AND deleted_at IS NULL AND source <> 'system' AND type IN ('income', 'expense')",
         {'u': userId});
     return r?['ok'] == true;
   }
@@ -217,7 +217,10 @@ class AlertService {
 
   /// Khoản chi (chưa xóa, không phải giao dịch hệ thống) kèm tên danh mục; null nếu không phải khoản chi như vậy.
   Future<Map<String, dynamic>?> _expenseTx(String userId, String txId) => db.one(
-      "SELECT t.amount, t.category_id, c.name AS category FROM transactions t "
+      "SELECT to_base_vnd(t.amount, w.currency, cr.rate_hundredths) AS amount, t.category_id, c.name AS category "
+      "FROM transactions t "
+      "JOIN wallets w ON w.id = t.wallet_id "
+      "LEFT JOIN currency_rates cr ON cr.user_id = t.user_id AND cr.currency = w.currency "
       "JOIN categories c ON c.id = t.category_id "
       "WHERE t.id = @id AND t.user_id = @u AND t.type = 'expense' AND t.source <> 'system' "
       "AND t.deleted_at IS NULL",
@@ -227,10 +230,14 @@ class AlertService {
   /// trung bình cộng 2 lần độ lệch chuẩn (cần ít nhất 5 khoản khác). Trả về số lần so với trung bình, null nếu bình thường.
   Future<double?> _anomalyRatio(String userId, String txId, Map<String, dynamic> t) async {
     final s = await db.one(
-        "SELECT count(*)::int AS n, avg(amount)::float8 AS avg, coalesce(stddev_samp(amount), 0)::float8 AS sd "
-        "FROM transactions WHERE user_id = @u AND category_id = @c AND type = 'expense' "
-        "AND deleted_at IS NULL AND source <> 'system' AND id <> @id "
-        "AND occurred_at >= now() - interval '90 days'",
+        "SELECT count(*)::int AS n, avg(to_base_vnd(t.amount, w.currency, cr.rate_hundredths))::float8 AS avg, "
+        "coalesce(stddev_samp(to_base_vnd(t.amount, w.currency, cr.rate_hundredths)), 0)::float8 AS sd "
+        "FROM transactions t "
+        "JOIN wallets w ON w.id = t.wallet_id "
+        "LEFT JOIN currency_rates cr ON cr.user_id = t.user_id AND cr.currency = w.currency "
+        "WHERE t.user_id = @u AND t.category_id = @c AND t.type = 'expense' "
+        "AND t.deleted_at IS NULL AND t.source <> 'system' AND t.id <> @id "
+        "AND t.occurred_at >= now() - interval '90 days'",
         {'u': userId, 'c': t['category_id'], 'id': txId});
     if ((s!['n'] as int) < 5) return null;
     final avg = s['avg'] as double;

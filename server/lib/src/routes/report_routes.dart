@@ -5,9 +5,11 @@ import '../app_context.dart';
 import '../core/http.dart';
 import '../core/validate.dart';
 import '../services/budget_service.dart';
+import 'transaction_routes.dart';
 
 /// UC14 Màn hình tổng quan và báo cáo. Tổng hợp ở server theo người dùng lấy từ token.
-/// Giao dịch hệ thống (số dư ban đầu, điều chỉnh) không tính vào thu/chi.
+/// Giao dịch hệ thống (số dư ban đầu, điều chỉnh) và chuyển tiền giữa các ví không tính vào thu/chi.
+/// Giao dịch ngoại tệ được quy đổi về VND cơ sở qua hàm to_base_vnd.
 class ReportRoutes {
   final AppContext c;
   ReportRoutes(this.c);
@@ -19,14 +21,20 @@ class ReportRoutes {
     ..get('/trend', _trend);
 
   static const _base = "t.user_id = @u AND t.deleted_at IS NULL AND t.source <> 'system' "
-      'AND (@wal::uuid IS NULL OR t.wallet_id = @wal::uuid)';
+      "AND t.type IN ('income', 'expense') "
+      'AND (@wal::uuid IS NULL OR t.wallet_id = @wal::uuid) '
+      'AND (@wtype::text IS NULL OR w.type = @wtype::text)';
 
   /// Xác định kỳ xem và kỳ so sánh. Kỳ chưa hết thì so với cùng số ngày của kỳ trước.
   Future<Map<String, dynamic>> _range(Request req) async {
     final q = req.url.queryParameters;
     final period = q['period'] ?? 'month';
-    if (!['week', 'month', 'year', 'custom'].contains(period)) throw ApiError.badRequest('period không hợp lệ');
-    final offset = (int.tryParse(q['offset'] ?? '0') ?? 0).clamp(-120, 0);
+    if (!['day', 'week', 'month', 'year', 'custom'].contains(period)) throw ApiError.badRequest('period không hợp lệ');
+    final walletType = q['wallet_type'];
+    if (walletType != null && walletType.isNotEmpty && !['cash', 'bank', 'ewallet'].contains(walletType)) {
+      throw ApiError.badRequest('wallet_type không hợp lệ');
+    }
+    final offset = (int.tryParse(q['offset'] ?? '0') ?? 0).clamp(-366, 0);
     final from = q['from'], to = q['to'];
     final dateRe = RegExp(r'^\d{4}-\d{2}-\d{2}$');
     if (period == 'custom' && (from == null || to == null || !dateRe.hasMatch(from) || !dateRe.hasMatch(to))) {
@@ -37,17 +45,30 @@ class ReportRoutes {
       p AS (
         SELECT tz, ln,
           CASE WHEN @p = 'custom' THEN @from::date::timestamp
-               ELSE date_trunc(@p, ln) + make_interval(weeks => CASE WHEN @p = 'week' THEN @o ELSE 0 END,
-                      months => CASE WHEN @p = 'month' THEN @o ELSE 0 END, years => CASE WHEN @p = 'year' THEN @o ELSE 0 END)
+               ELSE date_trunc(@p, ln) + make_interval(
+                      days => CASE WHEN @p = 'day' THEN @o ELSE 0 END,
+                      weeks => CASE WHEN @p = 'week' THEN @o ELSE 0 END,
+                      months => CASE WHEN @p = 'month' THEN @o ELSE 0 END,
+                      years => CASE WHEN @p = 'year' THEN @o ELSE 0 END)
           END AS s
         FROM st),
       q AS (
         SELECT tz, ln, s,
           CASE WHEN @p = 'custom' THEN @to::date::timestamp + interval '1 day'
-               ELSE s + CASE @p WHEN 'week' THEN interval '1 week' WHEN 'month' THEN interval '1 month' ELSE interval '1 year' END
+               ELSE s + CASE @p
+                 WHEN 'day' THEN interval '1 day'
+                 WHEN 'week' THEN interval '1 week'
+                 WHEN 'month' THEN interval '1 month'
+                 ELSE interval '1 year'
+               END
           END AS e,
           CASE WHEN @p = 'custom' THEN s - ((@to::date::timestamp + interval '1 day') - s)
-               ELSE s - CASE @p WHEN 'week' THEN interval '1 week' WHEN 'month' THEN interval '1 month' ELSE interval '1 year' END
+               ELSE s - CASE @p
+                 WHEN 'day' THEN interval '1 day'
+                 WHEN 'week' THEN interval '1 week'
+                 WHEN 'month' THEN interval '1 month'
+                 ELSE interval '1 year'
+               END
           END AS ps
         FROM p)
       SELECT tz, s, LEAST(e, ln) AS e_eff, e, ps,
@@ -55,13 +76,15 @@ class ReportRoutes {
         (ln < e AND ln >= s) AS ongoing
       FROM q''', {'u': req.userId, 'p': period == 'custom' ? 'custom' : period, 'o': offset, 'from': from, 'to': to});
     if (r == null) throw ApiError.unauthorized();
-    if ((r['e'] as DateTime).isBefore(r['s'] as DateTime) || (r['e'] as DateTime).difference(r['s'] as DateTime).inDays > 3660) {
+    if ((r['e'] as DateTime).isBefore(r['s'] as DateTime) ||
+        (r['e'] as DateTime).difference(r['s'] as DateTime).inDays > 3660) {
       throw ApiError.badRequest('Khoảng ngày không hợp lệ');
     }
     return {
       'u': req.userId,
       'tz': r['tz'],
       'wal': qUuid(q, 'wallet_id'),
+      'wtype': (walletType == null || walletType.isEmpty) ? null : walletType,
       's': r['s'],
       'e': r['e_eff'],
       'ps': r['ps'],
@@ -74,30 +97,46 @@ class ReportRoutes {
   static const _inCur = 't.occurred_at >= (@s::timestamp AT TIME ZONE @tz) AND t.occurred_at < (@e::timestamp AT TIME ZONE @tz)';
   static const _inPrev = 't.occurred_at >= (@ps::timestamp AT TIME ZONE @tz) AND t.occurred_at < (@pe::timestamp AT TIME ZONE @tz)';
 
-  Map<String, dynamic> _params(Map<String, dynamic> r) =>
-      {'u': r['u'], 'tz': r['tz'], 'wal': r['wal'], 's': r['s'], 'e': r['e'], 'ps': r['ps'], 'pe': r['pe']};
+  Map<String, dynamic> _params(Map<String, dynamic> r) => {
+        'u': r['u'],
+        'tz': r['tz'],
+        'wal': r['wal'],
+        'wtype': r['wtype'],
+        's': r['s'],
+        'e': r['e'],
+        'ps': r['ps'],
+        'pe': r['pe'],
+      };
 
   Future<Map<String, dynamic>> _summaryData(Map<String, dynamic> r) async {
     final t = await c.db.one('''
       SELECT
-        COALESCE(sum(amount) FILTER (WHERE type = 'income' AND $_inCur), 0)::bigint AS income,
-        COALESCE(sum(amount) FILTER (WHERE type = 'expense' AND $_inCur), 0)::bigint AS expense,
-        COALESCE(sum(amount) FILTER (WHERE type = 'income' AND $_inPrev), 0)::bigint AS p_income,
-        COALESCE(sum(amount) FILTER (WHERE type = 'expense' AND $_inPrev), 0)::bigint AS p_expense
-      FROM transactions t WHERE $_base''', _params(r));
+        COALESCE(sum(to_base_vnd(t.amount, w.currency, cr.rate_hundredths))
+          FILTER (WHERE t.type = 'income' AND $_inCur), 0)::bigint AS income,
+        COALESCE(sum(to_base_vnd(t.amount, w.currency, cr.rate_hundredths))
+          FILTER (WHERE t.type = 'expense' AND $_inCur), 0)::bigint AS expense,
+        COALESCE(sum(to_base_vnd(t.amount, w.currency, cr.rate_hundredths))
+          FILTER (WHERE t.type = 'income' AND $_inPrev), 0)::bigint AS p_income,
+        COALESCE(sum(to_base_vnd(t.amount, w.currency, cr.rate_hundredths))
+          FILTER (WHERE t.type = 'expense' AND $_inPrev), 0)::bigint AS p_expense,
+        COALESCE(bool_or(w.currency <> 'VND') FILTER (WHERE $_inCur), FALSE) AS approx
+      FROM transactions t
+      JOIN wallets w ON w.id = t.wallet_id
+      LEFT JOIN currency_rates cr ON cr.user_id = t.user_id AND cr.currency = w.currency
+      WHERE $_base''', _params(r));
     double? pct(int cur, int prev) => prev == 0 ? null : double.parse(((cur - prev) * 100 / prev).toStringAsFixed(1));
     final income = t!['income'] as int, expense = t['expense'] as int;
     final pi = t['p_income'] as int, pe = t['p_expense'] as int;
     String d(Object v) => (v as DateTime).toIso8601String().substring(0, 10);
-    // Ngày cuối (bao gồm) để hiển thị: mốc kết thúc là mốc mở nên lùi 1 giây.
     String last(Object v) => d((v as DateTime).subtract(const Duration(seconds: 1)));
     return {
       'from': d(r['s']),
-      'to': last(r['e']),
+      'to': last(r['e']).compareTo(d(r['s'])) < 0 ? d(r['s']) : last(r['e']),
       'ongoing': r['ongoing'],
       'income': income,
       'expense': expense,
       'net': income - expense,
+      'approx': t['approx'] == true,
       'previous': {'from': d(r['ps']), 'to': last(r['pe']), 'income': pi, 'expense': pe, 'net': pi - pe},
       'change_percent': {'income': pct(income, pi), 'expense': pct(expense, pe)},
     };
@@ -111,11 +150,18 @@ class ReportRoutes {
     final type = req.url.queryParameters['type'] ?? 'expense';
     if (type != 'income' && type != 'expense') throw ApiError.badRequest('type không hợp lệ');
     final rows = await c.db.q('''
-      SELECT c.id AS category_id, c.name, c.icon, c.color, sum(t.amount)::bigint AS amount, count(*)::int AS count
-      FROM transactions t JOIN categories c ON c.id = t.category_id
+      SELECT c.id AS category_id, c.name, c.icon, c.color,
+        sum(to_base_vnd(t.amount, w.currency, cr.rate_hundredths))::bigint AS amount,
+        count(*)::int AS count,
+        COALESCE(bool_or(w.currency <> 'VND'), FALSE) AS approx
+      FROM transactions t
+      JOIN wallets w ON w.id = t.wallet_id
+      JOIN categories c ON c.id = t.category_id
+      LEFT JOIN currency_rates cr ON cr.user_id = t.user_id AND cr.currency = w.currency
       WHERE $_base AND t.type = @type AND $_inCur
       GROUP BY c.id ORDER BY amount DESC''', {..._params(r), 'type': type});
     final total = rows.fold<int>(0, (s, x) => s + (x['amount'] as int));
+    final approx = rows.any((x) => x['approx'] == true);
     final items = <Map<String, dynamic>>[];
     final other = <Map<String, dynamic>>[];
     for (final x in rows) {
@@ -124,8 +170,6 @@ class ReportRoutes {
       (pct < 3 ? other : items).add(item);
     }
     final otherAmount = other.fold<int>(0, (s, x) => s + (x['amount'] as int));
-    // from/to là ngày đầu và ngày cuối (bao gồm) của kỳ, cách tính giống /reports/summary,
-    // để app mở đúng các giao dịch cấu thành khi bấm vào một danh mục.
     final from = (r['s'] as DateTime).toIso8601String().substring(0, 10);
     final last = (r['e'] as DateTime).subtract(const Duration(seconds: 1)).toIso8601String().substring(0, 10);
     return jsonOk({
@@ -133,6 +177,7 @@ class ReportRoutes {
       'to': last.compareTo(from) < 0 ? from : last,
       'type': type,
       'total': total,
+      'approx': approx,
       'items': items,
       'other': other.isEmpty
           ? null
@@ -146,23 +191,29 @@ class ReportRoutes {
     });
   }
 
-  /// Xu hướng thu/chi theo ngày, tuần hoặc tháng (có đủ các mốc, kể cả mốc bằng 0).
-  /// Mỗi mốc ghi ngày bắt đầu; mốc đầu tiên không sớm hơn ngày đầu kỳ (xem tháng 11 theo tuần thì mốc đầu
-  /// là 01/11 chứ không phải thứ Hai 26/10), vì số liệu chỉ tính từ đầu kỳ.
+  /// Xu hướng thu/chi theo ngày, tuần hoặc tháng.
   Future<Response> _trend(Request req) async {
     final r = await _range(req);
     final group = req.url.queryParameters['group'] ?? 'day';
     if (!['day', 'week', 'month'].contains(group)) throw ApiError.badRequest('group không hợp lệ');
+    final endCap = (r['e'] as DateTime).isAfter(r['s'] as DateTime)
+        ? r['e'] as DateTime
+        : (r['s'] as DateTime).add(const Duration(seconds: 1));
     final rows = await c.db.q('''
       WITH b AS (
-        SELECT g AS bucket FROM generate_series(date_trunc(@g, @s::timestamp), @e::timestamp - interval '1 second',
+        SELECT g AS bucket FROM generate_series(date_trunc(@g, @s::timestamp), @ec::timestamp - interval '1 second',
           ('1 ' || @g)::interval) g)
       SELECT b.bucket, GREATEST(b.bucket, @s::timestamp) AS label,
-        COALESCE(sum(t.amount) FILTER (WHERE t.type = 'income'), 0)::bigint AS income,
-        COALESCE(sum(t.amount) FILTER (WHERE t.type = 'expense'), 0)::bigint AS expense
-      FROM b LEFT JOIN transactions t ON $_base AND $_inCur
+        COALESCE(sum(to_base_vnd(t.amount, w.currency, cr.rate_hundredths)) FILTER (WHERE t.type = 'income'), 0)::bigint AS income,
+        COALESCE(sum(to_base_vnd(t.amount, w.currency, cr.rate_hundredths)) FILTER (WHERE t.type = 'expense'), 0)::bigint AS expense
+      FROM b
+      LEFT JOIN (
+        transactions t
+        JOIN wallets w ON w.id = t.wallet_id
+        LEFT JOIN currency_rates cr ON cr.user_id = t.user_id AND cr.currency = w.currency
+      ) ON $_base AND $_inCur
         AND date_trunc(@g, t.occurred_at AT TIME ZONE @tz) = b.bucket
-      GROUP BY b.bucket ORDER BY b.bucket''', {..._params(r), 'g': group});
+      GROUP BY b.bucket ORDER BY b.bucket''', {..._params(r), 'ec': endCap, 'g': group});
     return jsonOk({
       'group': group,
       'items': rows
@@ -175,7 +226,8 @@ class ReportRoutes {
     });
   }
 
-  /// Màn hình chính: tổng tháng này, ngân sách chính, giao dịch gần nhất, tổng số dư.
+  /// Màn hình chính: dữ liệu tháng này, ngân sách chính, giao dịch gần đây và danh sách giao dịch trong tháng
+  /// để bộ tính duy nhất ở app lọc tức thì theo (Loại ví × Ngày/Tháng) kể cả khi ngoại tuyến.
   Future<Response> _overview(Request req) async {
     final r = await _range(Request('GET', Uri.parse('http://x/?period=month'), context: req.context));
     final summary = await _summaryData(r);
@@ -185,23 +237,57 @@ class ReportRoutes {
       if (b['scope'] == 'all' && b['period'] == 'month') main = b;
     }
     main ??= budgets.isEmpty ? null : budgets.first;
-    final recent = await c.db.q('''
-      SELECT t.id, t.type, t.amount, t.occurred_at, t.note, t.source, t.wallet_id, w.name AS wallet_name,
-        t.category_id, c.name AS category_name, c.icon AS category_icon, c.color AS category_color,
-        (SELECT count(*) FROM transaction_attachments a WHERE a.transaction_id = t.id)::int AS attachment_count
-      FROM transactions t JOIN wallets w ON w.id = t.wallet_id JOIN categories c ON c.id = t.category_id
-      WHERE t.user_id = @u AND t.deleted_at IS NULL ORDER BY t.occurred_at DESC, t.id DESC LIMIT 5''', {'u': req.userId});
-    final bal = await c.db.one(
-        'SELECT COALESCE(sum(balance), 0)::bigint AS total FROM wallets WHERE user_id = @u AND NOT is_archived',
-        {'u': req.userId});
+
+    final recentAll = await c.db.q(
+      '${TransactionRoutes.selectSql} '
+      'WHERE t.user_id = @u AND t.deleted_at IS NULL ORDER BY t.occurred_at DESC, t.id DESC LIMIT 5',
+      {'u': req.userId},
+    );
+    final recentCash = await c.db.q(
+      '${TransactionRoutes.selectSql} '
+      "WHERE t.user_id = @u AND t.deleted_at IS NULL AND (w.type = 'cash' OR tw.type = 'cash') "
+      'ORDER BY t.occurred_at DESC, t.id DESC LIMIT 5',
+      {'u': req.userId},
+    );
+    final recentBank = await c.db.q(
+      '${TransactionRoutes.selectSql} '
+      "WHERE t.user_id = @u AND t.deleted_at IS NULL AND (w.type = 'bank' OR tw.type = 'bank') "
+      'ORDER BY t.occurred_at DESC, t.id DESC LIMIT 5',
+      {'u': req.userId},
+    );
+    final recentPoolById = <String, Map<String, dynamic>>{};
+    for (final row in [...recentAll, ...recentCash, ...recentBank]) {
+      recentPoolById.putIfAbsent(row['id'] as String, () => Map<String, dynamic>.from(clean(row)));
+    }
+
+    // Lấy toàn bộ giao dịch chưa xóa từ trước ngày 1 của tháng 2 ngày (đủ bù mọi lệch múi giờ thiết bị).
+    final monthTxs = await c.db.q(
+      '${TransactionRoutes.selectSql} '
+      'WHERE t.user_id = @u AND t.deleted_at IS NULL '
+      "AND t.occurred_at >= ((@s::timestamp - interval '2 days') AT TIME ZONE @tz) "
+      'ORDER BY t.occurred_at DESC, t.id DESC',
+      {'u': req.userId, 's': r['s'], 'tz': r['tz']},
+    );
+
+    final bal = await c.db.one('''
+      SELECT
+        COALESCE(sum(to_base_vnd(w.balance, w.currency, cr.rate_hundredths)), 0)::bigint AS total,
+        COALESCE(bool_or(w.currency <> 'VND'), FALSE) AS approx
+      FROM wallets w
+      LEFT JOIN currency_rates cr ON cr.user_id = w.user_id AND cr.currency = w.currency
+      WHERE w.user_id = @u AND NOT w.is_archived AND w.include_in_total''', {'u': req.userId});
+
     final unread = await c.db.one(
         'SELECT count(*)::int AS n FROM alerts WHERE user_id = @u AND read_at IS NULL', {'u': req.userId});
     return jsonOk({
       'month': summary,
       'main_budget': main,
       'budget_count': budgets.length,
-      'recent_transactions': recent.map(clean).toList(),
+      'recent_transactions': recentAll.map(clean).toList(),
+      'recent_pool': recentPoolById.values.toList(),
+      'month_transactions': monthTxs.map(clean).toList(),
       'total_balance': bal!['total'],
+      'total_approx': bal['approx'] == true,
       'unread_alerts': unread!['n'],
     });
   }

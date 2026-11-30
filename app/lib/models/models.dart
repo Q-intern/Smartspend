@@ -7,19 +7,48 @@ DateTime? _dtn(Object? v) => v == null ? null : DateTime.parse(v as String).toLo
 int _int(Object? v) => (v as num?)?.toInt() ?? 0;
 
 class Wallet {
-  final String id, name, type;
+  final String id, name, type, currency, note;
   final int balance;
+  final int initialBalance;
+  final bool includeInTotal;
   final bool isArchived;
   final int txCount;
+  final bool hasAnyTx;
+  final int? exchangeRateHundredths;
+
+  const Wallet({
+    required this.id,
+    required this.name,
+    required this.type,
+    this.balance = 0,
+    this.initialBalance = 0,
+    this.currency = 'VND',
+    this.note = '',
+    this.includeInTotal = true,
+    this.isArchived = false,
+    this.txCount = 0,
+    this.hasAnyTx = false,
+    this.exchangeRateHundredths,
+  });
+
   Wallet.fromJson(Map<String, dynamic> j)
       : id = j['id'],
         name = j['name'],
         type = j['type'],
         balance = _int(j['balance']),
+        initialBalance = _int(j['initial_balance']),
+        currency = (j['currency'] as String?)?.toUpperCase() ?? 'VND',
+        note = (j['note'] as String?) ?? '',
+        includeInTotal = j['include_in_total'] != false,
         isArchived = j['is_archived'] == true,
-        txCount = _int(j['tx_count']);
+        txCount = _int(j['tx_count']),
+        hasAnyTx = j['has_any_tx'] == true || _int(j['tx_count']) > 0,
+        exchangeRateHundredths = (j['exchange_rate_hundredths'] as num?)?.toInt();
 
   String get typeLabel => const {'cash': 'Tiền mặt', 'bank': 'Ngân hàng', 'ewallet': 'Ví điện tử'}[type] ?? type;
+
+  /// Ví đã có giao dịch (kể cả chuyển tiền) hoặc số dư khác 0 thì khóa không cho đổi đơn vị tiền tệ.
+  bool get isCurrencyLocked => hasAnyTx || txCount > 0 || balance != 0;
 }
 
 class TxCategory {
@@ -48,37 +77,83 @@ class Attachment {
 
 class Tx {
   final String id, type, source, walletId, walletName, categoryId, categoryName, categoryIcon, categoryColor;
+  final String? walletType;
+  final String walletCurrency;
+  final String? toWalletId, toWalletName, toWalletType, toWalletCurrency;
   final int amount, attachmentCount;
+  final int? toAmount;
   final DateTime occurredAt;
   final String? note;
   /// Thời điểm xóa mềm; khác null nghĩa là giao dịch đã bị xóa (chỉ gặp khi mở chi tiết theo mã).
   final DateTime? deletedAt;
   final List<Attachment> attachments;
+
+  const Tx({
+    required this.id,
+    required this.type,
+    this.source = 'manual',
+    required this.amount,
+    this.toAmount,
+    required this.occurredAt,
+    this.note,
+    this.deletedAt,
+    required this.walletId,
+    this.walletName = '',
+    this.walletType,
+    this.walletCurrency = 'VND',
+    this.toWalletId,
+    this.toWalletName,
+    this.toWalletType,
+    this.toWalletCurrency,
+    this.categoryId = '',
+    this.categoryName = '',
+    this.categoryIcon = 'dots',
+    this.categoryColor = '#8B9590',
+    this.attachmentCount = 0,
+    this.attachments = const [],
+  });
+
   Tx.fromJson(Map<String, dynamic> j)
       : id = j['id'],
         type = j['type'],
         source = j['source'] ?? 'manual',
         amount = _int(j['amount']),
+        toAmount = (j['to_amount'] as num?)?.toInt(),
         occurredAt = _dt(j['occurred_at']),
         note = j['note'],
         deletedAt = _dtn(j['deleted_at']),
         walletId = j['wallet_id'],
         walletName = j['wallet_name'] ?? '',
-        categoryId = j['category_id'],
+        walletType = j['wallet_type'],
+        walletCurrency = (j['wallet_currency'] as String?)?.toUpperCase() ?? 'VND',
+        toWalletId = j['to_wallet_id'],
+        toWalletName = j['to_wallet_name'],
+        toWalletType = j['to_wallet_type'],
+        toWalletCurrency = (j['to_wallet_currency'] as String?)?.toUpperCase(),
+        categoryId = j['category_id'] ?? '',
         categoryName = j['category_name'] ?? '',
         categoryIcon = j['category_icon'] ?? 'dots',
         categoryColor = j['category_color'] ?? '#8B9590',
         attachmentCount = _int(j['attachment_count']),
         attachments = ((j['attachments'] as List?) ?? []).map((e) => Attachment.fromJson(e)).toList();
 
+  bool get isTransfer => type == 'transfer';
   bool get isIncome => type == 'income';
-  int get signed => isIncome ? amount : -amount;
-  String get title => (note?.isNotEmpty ?? false) ? note! : categoryName;
+  bool get isExpense => type == 'expense';
+  int get signed => isTransfer ? amount : (isIncome ? amount : -amount);
+  String get title {
+    if (isTransfer) return '$walletName → ${toWalletName ?? ''}';
+    return (note?.isNotEmpty ?? false) ? note! : categoryName;
+  }
+
+  bool get isCrossCurrencyTransfer =>
+      isTransfer && toWalletCurrency != null && toWalletCurrency != walletCurrency;
 }
 
 class Budget {
   final String id, name, period, scope, status;
   final int limit, spent, remaining, daysLeft, dailyAllowance;
+  final bool approx;
   final double percent;
   final List<String> categoryIds;
   final List<Map<String, dynamic>> categories;
@@ -92,6 +167,7 @@ class Budget {
         status = j['status'] ?? 'green',
         limit = _int(j['amount_limit']),
         spent = _int(j['spent']),
+        approx = j['approx'] == true,
         remaining = _int(j['remaining']),
         daysLeft = _int(j['days_left']),
         dailyAllowance = _int(j['daily_allowance']),

@@ -34,16 +34,22 @@ END $$;
 CREATE TABLE users (
   id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   full_name           VARCHAR(100) NOT NULL,
-  email               VARCHAR(255) NOT NULL,
+  email               VARCHAR(255),
+  phone               VARCHAR(16),
   password_hash       TEXT         NOT NULL,             -- bcrypt/argon2, có salt
+  terms_accepted_at   TIMESTAMPTZ,                       -- thời điểm đồng ý điều khoản (UTC)
+  terms_version       VARCHAR(32),                       -- phiên bản điều khoản lúc đồng ý
   failed_login_count  SMALLINT     NOT NULL DEFAULT 0,
   locked_until        TIMESTAMPTZ,                       -- khóa 15 phút sau 5 lần sai
   created_at          TIMESTAMPTZ  NOT NULL DEFAULT now(),
   updated_at          TIMESTAMPTZ  NOT NULL DEFAULT now(),
-  CONSTRAINT chk_users_email CHECK (email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
-  CONSTRAINT chk_users_failed CHECK (failed_login_count >= 0)
+  CONSTRAINT chk_users_email    CHECK (email IS NULL OR email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
+  CONSTRAINT chk_users_phone    CHECK (phone IS NULL OR phone ~ '^\+84[35789][0-9]{8}$'),
+  CONSTRAINT chk_users_identity CHECK (email IS NOT NULL OR phone IS NOT NULL),
+  CONSTRAINT chk_users_failed   CHECK (failed_login_count >= 0)
 );
-CREATE UNIQUE INDEX uq_users_email ON users (lower(email));
+CREATE UNIQUE INDEX uq_users_email ON users (lower(email)) WHERE email IS NOT NULL;
+CREATE UNIQUE INDEX uq_users_phone ON users (phone) WHERE phone IS NOT NULL;
 CREATE TRIGGER trg_users_updated BEFORE UPDATE ON users
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
@@ -96,20 +102,46 @@ CREATE INDEX ix_device_tokens_user ON device_tokens (user_id);
 -- 5. wallets: ví (UC04)
 -- ---------------------------------------------------------------------
 CREATE TABLE wallets (
-  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id      UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  name         VARCHAR(30) NOT NULL,
-  type         VARCHAR(10) NOT NULL,
-  balance      BIGINT      NOT NULL DEFAULT 0,          -- cập nhật cùng transaction với giao dịch
-  is_archived  BOOLEAN     NOT NULL DEFAULT FALSE,
-  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CONSTRAINT chk_wallet_type CHECK (type IN ('cash', 'bank', 'ewallet')),
-  CONSTRAINT uq_wallets_id_user UNIQUE (id, user_id)
+  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id           UUID         NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name              VARCHAR(50)  NOT NULL,
+  type              VARCHAR(10)  NOT NULL,
+  balance           BIGINT       NOT NULL DEFAULT 0,     -- đơn vị nhỏ nhất của currency; cập nhật cùng transaction với giao dịch
+  currency          VARCHAR(3)   NOT NULL DEFAULT 'VND',
+  note              VARCHAR(200) NOT NULL DEFAULT '',
+  include_in_total  BOOLEAN      NOT NULL DEFAULT TRUE,
+  is_archived       BOOLEAN      NOT NULL DEFAULT FALSE,
+  created_at        TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  updated_at        TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  CONSTRAINT chk_wallet_type     CHECK (type IN ('cash', 'bank', 'ewallet')),
+  CONSTRAINT chk_wallet_currency CHECK (currency ~ '^[A-Z]{3}$'),
+  CONSTRAINT uq_wallets_id_user  UNIQUE (id, user_id)
 );
 CREATE UNIQUE INDEX uq_wallets_user_name ON wallets (user_id, lower(name));
 CREATE TRIGGER trg_wallets_updated BEFORE UPDATE ON wallets
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE currency_rates (
+  user_id          UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  currency         VARCHAR(3)  NOT NULL,
+  rate_hundredths  BIGINT      NOT NULL,                 -- 1 đơn vị ngoại tệ = rate_hundredths / 100 đồng VND
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, currency),
+  CONSTRAINT chk_rate_currency CHECK (currency ~ '^[A-Z]{3}$' AND currency <> 'VND'),
+  CONSTRAINT chk_rate_positive CHECK (rate_hundredths > 0 AND rate_hundredths <= 10000000000)
+);
+CREATE TRIGGER trg_currency_rates_updated BEFORE UPDATE ON currency_rates
+  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE OR REPLACE FUNCTION to_base_vnd(p_amount BIGINT, p_currency VARCHAR, p_rate_hundredths BIGINT)
+RETURNS BIGINT
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+  SELECT CASE
+    WHEN p_currency IS NULL OR p_currency = 'VND' THEN p_amount
+    WHEN p_currency IN ('JPY', 'KRW') THEN ROUND((p_amount::numeric * COALESCE(p_rate_hundredths, 0)::numeric) / 100)::bigint
+    ELSE ROUND((p_amount::numeric * COALESCE(p_rate_hundredths, 0)::numeric) / 10000)::bigint
+  END
+$$;
 
 -- ---------------------------------------------------------------------
 -- 6. categories: danh mục thu/chi (UC05)
@@ -142,9 +174,11 @@ CREATE TABLE transactions (
   id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id          UUID         NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   wallet_id        UUID         NOT NULL,
-  category_id      UUID         NOT NULL,
+  to_wallet_id     UUID,                                 -- chỉ dùng khi type = 'transfer'
+  category_id      UUID,                                 -- NULL khi type = 'transfer'
   type             VARCHAR(10)  NOT NULL,
   amount           BIGINT       NOT NULL,
+  to_amount        BIGINT,                               -- số tiền ví nhận khi type = 'transfer'
   occurred_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
   note             VARCHAR(200),
   source           VARCHAR(10)  NOT NULL DEFAULT 'manual',
@@ -152,26 +186,45 @@ CREATE TABLE transactions (
   deleted_at       TIMESTAMPTZ,                         -- xóa mềm, hỗ trợ hoàn tác
   created_at       TIMESTAMPTZ  NOT NULL DEFAULT now(),
   updated_at       TIMESTAMPTZ  NOT NULL DEFAULT now(),
-  CONSTRAINT chk_tx_type   CHECK (type IN ('income', 'expense')),
+  CONSTRAINT chk_tx_type   CHECK (type IN ('income', 'expense', 'transfer')),
   CONSTRAINT chk_tx_amount CHECK (amount > 0 AND amount <= 10000000000),
   CONSTRAINT chk_tx_source CHECK (source IN ('manual', 'ai', 'system')),
+  CONSTRAINT chk_tx_transfer_shape CHECK (
+    (type = 'transfer'
+      AND category_id IS NULL
+      AND to_wallet_id IS NOT NULL
+      AND to_amount IS NOT NULL
+      AND to_amount > 0
+      AND to_amount <= 10000000000
+      AND wallet_id <> to_wallet_id)
+    OR
+    (type IN ('income', 'expense')
+      AND category_id IS NOT NULL
+      AND to_wallet_id IS NULL
+      AND to_amount IS NULL)
+  ),
   CONSTRAINT uq_tx_idempotency UNIQUE (user_id, idempotency_key),
   CONSTRAINT uq_tx_id_user UNIQUE (id, user_id),
-  CONSTRAINT fk_tx_wallet   FOREIGN KEY (wallet_id, user_id)   REFERENCES wallets (id, user_id),
-  CONSTRAINT fk_tx_category FOREIGN KEY (category_id, user_id) REFERENCES categories (id, user_id)
+  CONSTRAINT fk_tx_wallet    FOREIGN KEY (wallet_id, user_id)    REFERENCES wallets (id, user_id),
+  CONSTRAINT fk_tx_to_wallet FOREIGN KEY (to_wallet_id, user_id) REFERENCES wallets (id, user_id),
+  CONSTRAINT fk_tx_category  FOREIGN KEY (category_id, user_id)  REFERENCES categories (id, user_id)
 );
 CREATE INDEX ix_tx_user_time     ON transactions (user_id, occurred_at DESC) WHERE deleted_at IS NULL;
 CREATE INDEX ix_tx_user_category ON transactions (user_id, category_id, occurred_at) WHERE deleted_at IS NULL;
 CREATE INDEX ix_tx_wallet        ON transactions (wallet_id) WHERE deleted_at IS NULL;
+CREATE INDEX ix_tx_to_wallet     ON transactions (to_wallet_id) WHERE deleted_at IS NULL AND to_wallet_id IS NOT NULL;
 CREATE INDEX ix_tx_note_search   ON transactions USING gin (f_unaccent(coalesce(note, '')) gin_trgm_ops);
 CREATE TRIGGER trg_transactions_updated BEFORE UPDATE ON transactions
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- Loại giao dịch phải trùng loại danh mục (khoản chi chỉ gắn danh mục chi)
+-- Loại giao dịch phải trùng loại danh mục (khoản chi chỉ gắn danh mục chi; chuyển khoản không gắn danh mục)
 CREATE OR REPLACE FUNCTION check_tx_category_type() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM categories c WHERE c.id = NEW.category_id AND c.type = NEW.type) THEN
+  IF NEW.type = 'transfer' THEN
+    RETURN NEW;
+  END IF;
+  IF NEW.category_id IS NULL OR NOT EXISTS (SELECT 1 FROM categories c WHERE c.id = NEW.category_id AND c.type = NEW.type) THEN
     RAISE EXCEPTION 'Loại giao dịch (%) không khớp loại danh mục', NEW.type;
   END IF;
   RETURN NEW;
@@ -321,7 +374,7 @@ CREATE TABLE audit_logs (
   action          VARCHAR(10) NOT NULL,
   changed_fields  TEXT[],                               -- chỉ tên trường, không lưu giá trị
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CONSTRAINT chk_audit_entity CHECK (entity IN ('transaction', 'attachment', 'wallet', 'category', 'budget')),
+  CONSTRAINT chk_audit_entity CHECK (entity IN ('transaction', 'transfer', 'attachment', 'wallet', 'category', 'budget')),
   CONSTRAINT chk_audit_action CHECK (action IN ('create', 'update', 'delete', 'restore'))
 );
 CREATE INDEX ix_audit_entity ON audit_logs (entity, entity_id);

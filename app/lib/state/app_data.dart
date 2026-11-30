@@ -1,13 +1,13 @@
-
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
 import '../core/secure_cache.dart';
 import '../models/models.dart';
+import 'overview_calculator.dart';
 
-/// Dữ liệu dùng chung giữa các màn hình: ví, danh mục, tổng quan, ngân sách, cài đặt.
-/// Bản sao gần nhất được lưu vào bộ nhớ đệm đã mã hóa để mở app khi mất mạng vẫn xem được.
+/// Dữ liệu dùng chung giữa các màn hình: ví, tỷ giá, danh mục, tổng quan, ngân sách, cài đặt,
+/// cùng trạng thái 2 bộ lọc của màn Tổng quan (giữ khi đổi tab, về mặc định Tất cả + Tháng khi mở lại app).
 class AppData extends ChangeNotifier {
   final ApiClient api;
   final SecureCache cache;
@@ -15,24 +15,52 @@ class AppData extends ChangeNotifier {
 
   Map<String, dynamic>? me;
   List<Wallet> wallets = [];
+  Map<String, int> currencyRates = {};
   int totalBalance = 0;
+  bool totalApprox = false;
   List<TxCategory> categories = [];
   Map<String, dynamic>? overview;
+  List<Tx> overviewMonthTxs = [];
+  List<Tx> overviewRecentPool = [];
   List<Budget> budgets = [];
   Map<String, dynamic> settings = {};
   int unreadAlerts = 0;
   bool offline = false;
   bool loading = false;
   bool hideAmounts = false;
+
+  /// Hai bộ lọc độc lập của màn Tổng quan (nằm chung một chỗ quản lý state).
+  WalletTypeFilter overviewWalletFilter = WalletTypeFilter.all;
+  OverviewPeriod overviewPeriod = OverviewPeriod.month;
+
   /// Tăng mỗi khi giao dịch thay đổi để các màn hình danh sách tự tải lại.
   int txVersion = 0;
-  /// Tăng mỗi lần tải lại số liệu tổng quan thành công (kéo để làm mới, quay lại app, sau khi đổi giao dịch).
-  /// Các khối báo cáo, dự báo và danh sách khoản chi của ngân sách tải lại theo số này để khớp với số liệu vừa tải
-  /// (dữ liệu có thể đã đổi từ máy khác, hoặc đã sang tuần/tháng mới). Danh sách giao dịch không theo số này,
-  /// để quay lại app không làm mất chỗ đang xem.
+  /// Tăng mỗi lần tải lại số liệu tổng quan thành công.
   int refreshVersion = 0;
-  /// Lý do lần tải ảnh gần nhất bị lỗi (hiển thị cho người dùng thay vì báo chung chung).
   String? lastUploadError;
+
+  void setOverviewWalletFilter(WalletTypeFilter f) {
+    if (overviewWalletFilter == f) return;
+    overviewWalletFilter = f;
+    notifyListeners();
+  }
+
+  void setOverviewPeriod(OverviewPeriod p) {
+    if (overviewPeriod == p) return;
+    overviewPeriod = p;
+    notifyListeners();
+  }
+
+  /// Tính toàn bộ số liệu hiển thị của màn Tổng quan qua lớp duy nhất [OverviewCalculator].
+  OverviewSnapshot computeOverview([DateTime? now]) => OverviewCalculator.compute(
+        walletFilter: overviewWalletFilter,
+        period: overviewPeriod,
+        now: now ?? DateTime.now(),
+        wallets: wallets,
+        transactions: overviewMonthTxs,
+        recentCandidates: overviewRecentPool.isNotEmpty ? overviewRecentPool : overviewMonthTxs,
+        currencyRates: currencyRates,
+      );
 
   void toggleHide() {
     hideAmounts = !hideAmounts;
@@ -75,18 +103,44 @@ class AppData extends ChangeNotifier {
     }
   }
 
+  void _applyWallets(dynamic w) {
+    wallets = (w['items'] as List).map((e) => Wallet.fromJson(Map<String, dynamic>.from(e))).toList();
+    totalBalance = (w['total_balance'] as num).toInt();
+    totalApprox = w['total_approx'] == true;
+    final rawRates = w['rates'];
+    if (rawRates is Map) {
+      currencyRates = {
+        for (final e in rawRates.entries) '${e.key}'.toUpperCase(): (e.value as num).toInt(),
+      };
+    } else {
+      currencyRates = {
+        for (final x in wallets)
+          if (x.currency != 'VND' && x.exchangeRateHundredths != null) x.currency: x.exchangeRateHundredths!,
+      };
+    }
+  }
+
+  void _applyOverview(dynamic o) {
+    final map = Map<String, dynamic>.from(o);
+    overview = map;
+    unreadAlerts = (map['unread_alerts'] as num?)?.toInt() ?? 0;
+    final mTxs = map['month_transactions'] as List?;
+    final rPool = map['recent_pool'] as List?;
+    final rFallback = map['recent_transactions'] as List?;
+    overviewMonthTxs = (mTxs ?? const []).map((e) => Tx.fromJson(Map<String, dynamic>.from(e))).toList();
+    overviewRecentPool = (rPool ?? rFallback ?? const []).map((e) => Tx.fromJson(Map<String, dynamic>.from(e))).toList();
+  }
+
   void _apply(dynamic meJ, dynamic w, dynamic c, dynamic o, dynamic b, dynamic s) {
     me = Map<String, dynamic>.from(meJ);
-    wallets = (w['items'] as List).map((e) => Wallet.fromJson(e)).toList();
-    totalBalance = (w['total_balance'] as num).toInt();
-    categories = (c['items'] as List).map((e) => TxCategory.fromJson(e)).toList();
-    overview = Map<String, dynamic>.from(o);
-    unreadAlerts = (o['unread_alerts'] as num?)?.toInt() ?? 0;
-    budgets = (b['items'] as List).map((e) => Budget.fromJson(e)).toList();
+    _applyWallets(w);
+    categories = (c['items'] as List).map((e) => TxCategory.fromJson(Map<String, dynamic>.from(e))).toList();
+    _applyOverview(o);
+    budgets = (b['items'] as List).map((e) => Budget.fromJson(Map<String, dynamic>.from(e))).toList();
     settings = Map<String, dynamic>.from(s);
   }
 
-  /// Gọi sau mỗi thay đổi giao dịch: số dư, tổng quan và ngân sách do server tính lại.
+  /// Gọi sau mỗi thay đổi giao dịch / chuyển tiền: số dư, tổng quan và ngân sách được cập nhật lại.
   Future<void> afterTxChange() async {
     txVersion++;
     await refreshSummary();
@@ -94,19 +148,15 @@ class AppData extends ChangeNotifier {
 
   DateTime? _lastSummary;
 
-  /// Làm mới nhẹ (số dư, tổng quan, ngân sách, số cảnh báo) mà không bắt danh sách giao dịch tải lại;
-  /// các khối báo cáo, dự báo tải lại theo [refreshVersion]. Dùng khi quay lại app từ nền.
   Future<void> refreshSummary({Duration? ifOlderThan}) async {
     final last = _lastSummary;
     if (ifOlderThan != null && last != null && DateTime.now().difference(last) < ifOlderThan) return;
     _lastSummary = DateTime.now();
     try {
       final r = await Future.wait([api.get('/wallets'), api.get('/reports/overview'), api.get('/budgets')]);
-      wallets = (r[0]['items'] as List).map((e) => Wallet.fromJson(e)).toList();
-      totalBalance = (r[0]['total_balance'] as num).toInt();
-      overview = Map<String, dynamic>.from(r[1]);
-      unreadAlerts = (r[1]['unread_alerts'] as num?)?.toInt() ?? 0;
-      budgets = (r[2]['items'] as List).map((e) => Budget.fromJson(e)).toList();
+      _applyWallets(r[0]);
+      _applyOverview(r[1]);
+      budgets = (r[2]['items'] as List).map((e) => Budget.fromJson(Map<String, dynamic>.from(e))).toList();
       refreshVersion++;
     } catch (_) {}
     notifyListeners();
@@ -114,20 +164,19 @@ class AppData extends ChangeNotifier {
 
   Future<void> reloadWallets() async {
     final w = await api.get('/wallets');
-    wallets = (w['items'] as List).map((e) => Wallet.fromJson(e)).toList();
-    totalBalance = (w['total_balance'] as num).toInt();
+    _applyWallets(w);
     notifyListeners();
   }
 
   Future<void> reloadCategories() async {
     final c = await api.get('/categories', query: {'include_hidden': 'true'});
-    categories = (c['items'] as List).map((e) => TxCategory.fromJson(e)).toList();
+    categories = (c['items'] as List).map((e) => TxCategory.fromJson(Map<String, dynamic>.from(e))).toList();
     notifyListeners();
   }
 
   Future<void> reloadBudgets() async {
     final b = await api.get('/budgets');
-    budgets = (b['items'] as List).map((e) => Budget.fromJson(e)).toList();
+    budgets = (b['items'] as List).map((e) => Budget.fromJson(Map<String, dynamic>.from(e))).toList();
     notifyListeners();
   }
 
@@ -144,18 +193,23 @@ class AppData extends ChangeNotifier {
   void clear() {
     me = null;
     wallets = [];
+    currencyRates = {};
+    totalBalance = 0;
+    totalApprox = false;
     categories = [];
     overview = null;
+    overviewMonthTxs = [];
+    overviewRecentPool = [];
     budgets = [];
     settings = {};
     unreadAlerts = 0;
     hideAmounts = false;
+    overviewWalletFilter = WalletTypeFilter.all;
+    overviewPeriod = OverviewPeriod.month;
     notifyListeners();
   }
 
-  // ---------------------------------------------------------------- giao dịch
-  /// Lưu giao dịch (4.1) rồi tải ảnh lên sau khi lưu thành công.
-  /// Trả về (giao dịch, danh sách cảnh báo, số ảnh chưa tải lên được).
+  // ---------------------------------------------------------------- giao dịch & chuyển tiền
   Future<(Tx, List<String>, int)> createTx(TxDraft d, {String source = 'manual', List<Uint8List> images = const []}) async {
     final r = await api.post('/transactions', {
       'idempotency_key': d.idempotencyKey,
@@ -167,13 +221,62 @@ class AppData extends ChangeNotifier {
       if (d.note != null && d.note!.trim().isNotEmpty) 'note': d.note!.trim(),
       'source': source,
     });
-    final tx = Tx.fromJson(r);
+    final tx = Tx.fromJson(Map<String, dynamic>.from(r));
     final failed = await uploadImages(tx.id, images);
     await afterTxChange();
     return (tx, ((r['warnings'] as List?) ?? []).cast<String>(), failed);
   }
 
-  /// Tải từng ảnh lên; ảnh lỗi mạng được giữ (đã mã hóa) để thử lại - trạng thái "Chưa tải lên".
+  Future<(Tx, List<String>)> createTransfer({
+    required String idempotencyKey,
+    required String fromWalletId,
+    required String toWalletId,
+    required int amount,
+    int? toAmount,
+    required DateTime occurredAt,
+    String? note,
+  }) async {
+    final r = await api.post('/transfers', {
+      'idempotency_key': idempotencyKey,
+      'from_wallet_id': fromWalletId,
+      'to_wallet_id': toWalletId,
+      'amount': amount,
+      if (toAmount != null) 'to_amount': toAmount,
+      'occurred_at': occurredAt.toUtc().toIso8601String(),
+      if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+    });
+    final tx = Tx.fromJson(Map<String, dynamic>.from(r));
+    await afterTxChange();
+    return (tx, ((r['warnings'] as List?) ?? []).cast<String>());
+  }
+
+  Future<Tx> updateTransfer({
+    required String id,
+    required String fromWalletId,
+    required String toWalletId,
+    required int amount,
+    int? toAmount,
+    required DateTime occurredAt,
+    String? note,
+  }) async {
+    final r = await api.patch('/transfers/$id', {
+      'from_wallet_id': fromWalletId,
+      'to_wallet_id': toWalletId,
+      'amount': amount,
+      if (toAmount != null) 'to_amount': toAmount,
+      'occurred_at': occurredAt.toUtc().toIso8601String(),
+      'note': (note == null || note.trim().isEmpty) ? null : note.trim(),
+    });
+    final tx = Tx.fromJson(Map<String, dynamic>.from(r));
+    await afterTxChange();
+    return tx;
+  }
+
+  Future<void> deleteTransfer(String id) async {
+    await api.delete('/transfers/$id');
+    await afterTxChange();
+  }
+
   Future<int> uploadImages(String txId, List<Uint8List> images) async {
     var failed = 0;
     for (final img in images) {
@@ -207,7 +310,6 @@ class AppData extends ChangeNotifier {
 
   Future<Uint8List?> pendingImage(String key) => cache.getBytes(key);
 
-  /// Thử tải lại các ảnh chưa tải lên của một giao dịch. Trả về số ảnh còn lỗi.
   Future<int> retryPending(String txId) async {
     final idx = ((await cache.getJson('pending_index')) as List?)?.cast<String>() ?? [];
     var left = 0;

@@ -18,6 +18,7 @@ import 'routes/budget_routes.dart';
 import 'routes/category_routes.dart';
 import 'routes/report_routes.dart';
 import 'routes/transaction_routes.dart';
+import 'routes/transfer_routes.dart';
 import 'routes/wallet_routes.dart';
 import 'services/ai_service.dart';
 import 'services/alert_service.dart';
@@ -49,6 +50,7 @@ Handler buildHandler(AppContext c) {
     'wallets': WalletRoutes(c).router.call,
     'categories': CategoryRoutes(c).router.call,
     'transactions': tx.router.call,
+    'transfers': TransferRoutes(c).router.call,
     'attachments': tx.attachmentRouter.call,
     'budgets': BudgetRoutes(c).router.call,
     'alerts': AlertRoutes(c).router.call,

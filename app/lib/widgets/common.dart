@@ -5,24 +5,45 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/currencies.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../state/app_data.dart';
 
 /// Số tiền tôn trọng chế độ ẩn số tiền ("••••••", chạm để hiện) - 7.1.
+/// Hỗ trợ mọi đơn vị tiền tệ ISO 4217 (theo đơn vị nhỏ nhất) và tiền tố "≈ " khi quy đổi ngoại tệ.
 class Money extends StatelessWidget {
   final num amount;
+  final String currency;
+  final bool approx;
   final TextStyle? style;
   final bool colored;
   final bool sign;
   final bool short;
-  const Money(this.amount, {super.key, this.style, this.colored = false, this.sign = false, this.short = false});
+  const Money(
+    this.amount, {
+    super.key,
+    this.currency = baseCurrency,
+    this.approx = false,
+    this.style,
+    this.colored = false,
+    this.sign = false,
+    this.short = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final hide = context.select<AppData, bool>((d) => d.hideAmounts);
     final color = colored ? (amount >= 0 ? context.incomeColor : context.expenseColor) : null;
-    final text = hide ? hiddenMoney : (short ? vndShort(amount) : vnd(amount, sign: sign));
+    final String text;
+    if (hide) {
+      text = hiddenMoney;
+    } else if (currency.toUpperCase() == 'VND') {
+      final s = short ? vndShort(amount) : vnd(amount, sign: sign);
+      text = approx ? '≈ $s' : s;
+    } else {
+      text = formatCurrency(amount.round(), currency: currency, sign: sign, approx: approx, short: short);
+    }
     final w = Text(text, style: (style ?? const TextStyle()).copyWith(color: color, fontFeatures: const [FontFeature.tabularFigures()]));
     if (!hide) return w;
     return GestureDetector(onTap: () => context.read<AppData>().toggleHide(), child: w);

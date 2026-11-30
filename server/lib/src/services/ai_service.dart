@@ -392,27 +392,29 @@ QUY TẮC:
       'ps': p['prev_start'],
       'pe': p['prev_end'],
     };
-    const base = "t.user_id = @u AND t.deleted_at IS NULL AND t.source <> 'system'";
+    const base = "t.user_id = @u AND t.deleted_at IS NULL AND t.source <> 'system' AND t.type IN ('income', 'expense')";
+    const valExpr = 'to_base_vnd(t.amount, w.currency, cr.rate_hundredths)';
+    const joins = 'JOIN wallets w ON w.id = t.wallet_id LEFT JOIN currency_rates cr ON cr.user_id = t.user_id AND cr.currency = w.currency';
     final byCat = await db.q('''
       SELECT c.name, c.id::text AS id,
-        COALESCE(sum(t.amount) FILTER (WHERE t.occurred_at >= (@cs::timestamp AT TIME ZONE @tz) AND t.occurred_at < (@ce::timestamp AT TIME ZONE @tz)), 0)::bigint AS cur,
-        COALESCE(sum(t.amount) FILTER (WHERE t.occurred_at >= (@ps::timestamp AT TIME ZONE @tz) AND t.occurred_at < (@pe::timestamp AT TIME ZONE @tz)), 0)::bigint AS prev,
+        COALESCE(sum($valExpr) FILTER (WHERE t.occurred_at >= (@cs::timestamp AT TIME ZONE @tz) AND t.occurred_at < (@ce::timestamp AT TIME ZONE @tz)), 0)::bigint AS cur,
+        COALESCE(sum($valExpr) FILTER (WHERE t.occurred_at >= (@ps::timestamp AT TIME ZONE @tz) AND t.occurred_at < (@pe::timestamp AT TIME ZONE @tz)), 0)::bigint AS prev,
         count(*) FILTER (WHERE t.occurred_at >= (@cs::timestamp AT TIME ZONE @tz) AND t.occurred_at < (@ce::timestamp AT TIME ZONE @tz))::int AS n
-      FROM transactions t JOIN categories c ON c.id = t.category_id
+      FROM transactions t $joins JOIN categories c ON c.id = t.category_id
       WHERE $base AND t.type = 'expense' AND t.occurred_at >= (@ps::timestamp AT TIME ZONE @tz)
       GROUP BY c.id, c.name ORDER BY cur DESC''', params);
     final byDow = await db.q('''
-      SELECT extract(isodow FROM t.occurred_at AT TIME ZONE @tz)::int AS dow, sum(t.amount)::bigint AS total, count(*)::int AS n
-      FROM transactions t
+      SELECT extract(isodow FROM t.occurred_at AT TIME ZONE @tz)::int AS dow, sum($valExpr)::bigint AS total, count(*)::int AS n
+      FROM transactions t $joins
       WHERE $base AND t.type = 'expense'
         AND t.occurred_at >= (@cs::timestamp AT TIME ZONE @tz) AND t.occurred_at < (@ce::timestamp AT TIME ZONE @tz)
       GROUP BY 1 ORDER BY 1''', params);
     final totals = await db.one('''
       SELECT
-        COALESCE(sum(amount) FILTER (WHERE type='income' AND occurred_at >= (@cs::timestamp AT TIME ZONE @tz) AND occurred_at < (@ce::timestamp AT TIME ZONE @tz)),0)::bigint AS income,
-        COALESCE(sum(amount) FILTER (WHERE type='expense' AND occurred_at >= (@cs::timestamp AT TIME ZONE @tz) AND occurred_at < (@ce::timestamp AT TIME ZONE @tz)),0)::bigint AS expense,
-        COALESCE(sum(amount) FILTER (WHERE type='expense' AND occurred_at >= (@ps::timestamp AT TIME ZONE @tz) AND occurred_at < (@pe::timestamp AT TIME ZONE @tz)),0)::bigint AS prev_expense
-      FROM transactions t WHERE $base''', params);
+        COALESCE(sum($valExpr) FILTER (WHERE t.type='income' AND t.occurred_at >= (@cs::timestamp AT TIME ZONE @tz) AND t.occurred_at < (@ce::timestamp AT TIME ZONE @tz)),0)::bigint AS income,
+        COALESCE(sum($valExpr) FILTER (WHERE t.type='expense' AND t.occurred_at >= (@cs::timestamp AT TIME ZONE @tz) AND t.occurred_at < (@ce::timestamp AT TIME ZONE @tz)),0)::bigint AS expense,
+        COALESCE(sum($valExpr) FILTER (WHERE t.type='expense' AND t.occurred_at >= (@ps::timestamp AT TIME ZONE @tz) AND t.occurred_at < (@pe::timestamp AT TIME ZONE @tz)),0)::bigint AS prev_expense
+      FROM transactions t $joins WHERE $base''', params);
     final budgets = await budgetsWithUsage(db.pool, userId);
     final acted = await db.q('''
       SELECT DISTINCT ON (action->>'category') action->>'category' AS category, (action->>'amount')::bigint AS amount

@@ -3,12 +3,14 @@ import 'dart:io';
 import 'package:shelf/shelf_io.dart' as io;
 import 'package:smartspend_server/src/app.dart';
 import 'package:smartspend_server/src/core/config.dart';
+import 'package:smartspend_server/src/core/migrate.dart';
 
 Future<void> main() async {
   final config = Config.load();
   final ctx = buildContext(config);
-  // Kiểm tra kết nối CSDL ngay khi khởi động.
+  // Kiểm tra kết nối CSDL và đảm bảo các cột/bảng mới đã được cập nhật tương thích ngược.
   await ctx.db.q('SELECT 1');
+  await ensureMigrated(ctx.db);
   final handler = buildHandler(ctx);
   final server = await io.serve(handler, InternetAddress.anyIPv4, config.port);
   server.autoCompress = true;

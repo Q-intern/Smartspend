@@ -12,19 +12,21 @@ import '../core/validate.dart';
 import '../services/audit.dart';
 import '../services/storage_service.dart';
 
-/// UC06 Thêm, UC07 Sửa/xóa, UC08 Xem/tìm/lọc giao dịch, UC06.1 Đính kèm ảnh.
+/// UC06 Thêm, UC07 Sửa/xóa, UC08 Xem/tìm/lọc giao dịch (gồm cả chuyển tiền), UC06.1 Đính kèm ảnh.
 class TransactionRoutes {
   final AppContext c;
   TransactionRoutes(this.c);
 
-  static const _select = '''
-    SELECT t.id, t.type, t.amount, t.occurred_at, t.note, t.source, t.deleted_at, t.created_at, t.updated_at,
-      t.wallet_id, w.name AS wallet_name, t.category_id, c.name AS category_name,
-      c.icon AS category_icon, c.color AS category_color,
+  static const selectSql = '''
+    SELECT t.id, t.type, t.amount, t.to_amount, t.occurred_at, t.note, t.source, t.deleted_at, t.created_at, t.updated_at,
+      t.wallet_id, w.name AS wallet_name, w.type AS wallet_type, w.currency AS wallet_currency,
+      t.to_wallet_id, tw.name AS to_wallet_name, tw.type AS to_wallet_type, tw.currency AS to_wallet_currency,
+      t.category_id, c.name AS category_name, c.icon AS category_icon, c.color AS category_color,
       (SELECT count(*) FROM transaction_attachments a WHERE a.transaction_id = t.id)::int AS attachment_count
     FROM transactions t
     JOIN wallets w ON w.id = t.wallet_id
-    JOIN categories c ON c.id = t.category_id''';
+    LEFT JOIN wallets tw ON tw.id = t.to_wallet_id
+    LEFT JOIN categories c ON c.id = t.category_id''';
 
   Router get router => Router()
     ..get('/', _list)
@@ -46,7 +48,7 @@ class TransactionRoutes {
     final q = req.url.queryParameters;
     final limit = (int.tryParse(q['limit'] ?? '') ?? 30).clamp(1, 50);
     final type = q['type'];
-    if (type != null && type.isNotEmpty && type != 'income' && type != 'expense') {
+    if (type != null && type.isNotEmpty && !['income', 'expense', 'transfer'].contains(type)) {
       throw ApiError.badRequest('type không hợp lệ');
     }
     final keyword = sanitize(q['q'] ?? '');
@@ -67,12 +69,15 @@ class TransactionRoutes {
         AND (@to::timestamptz IS NULL OR t.occurred_at < @to::timestamptz)
         AND (@type::text IS NULL OR t.type = @type::text)
         AND (@cat::uuid IS NULL OR t.category_id = @cat::uuid)
-        AND (@wal::uuid IS NULL OR t.wallet_id = @wal::uuid)
+        AND (@wal::uuid IS NULL OR t.wallet_id = @wal::uuid OR t.to_wallet_id = @wal::uuid)
         AND (@kw::text IS NULL
              OR f_unaccent(coalesce(t.note, '')) LIKE '%' || f_unaccent(@kw::text) || '%'
-             OR f_unaccent(c.name) LIKE '%' || f_unaccent(@kw::text) || '%')''';
+             OR f_unaccent(coalesce(c.name, '')) LIKE '%' || f_unaccent(@kw::text) || '%'
+             OR (t.type = 'transfer' AND (
+                  f_unaccent(w.name) LIKE '%' || f_unaccent(@kw::text) || '%'
+                  OR f_unaccent(coalesce(tw.name, '')) LIKE '%' || f_unaccent(@kw::text) || '%'
+                )))''';
 
-    // Phân trang theo con trỏ (occurred_at, id) để tải thêm khi cuộn.
     var cursorSql = '';
     final cursor = q['cursor'];
     if (cursor != null && cursor.isNotEmpty) {
@@ -88,7 +93,7 @@ class TransactionRoutes {
       }
     }
     p['lim'] = limit + 1;
-    final rows = await c.db.q('$_select $where $cursorSql ORDER BY t.occurred_at DESC, t.id DESC LIMIT @lim', p);
+    final rows = await c.db.q('$selectSql $where $cursorSql ORDER BY t.occurred_at DESC, t.id DESC LIMIT @lim', p);
     String? next;
     if (rows.length > limit) {
       rows.removeLast();
@@ -100,18 +105,28 @@ class TransactionRoutes {
     if (cursorSql.isEmpty) {
       p.remove('lim');
       totals = await c.db.one('''
-        -- Tổng thu/chi không tính giao dịch hệ thống (số dư ban đầu, điều chỉnh) - khớp với báo cáo.
-        SELECT COALESCE(sum(t.amount) FILTER (WHERE t.type = 'income' AND t.source <> 'system'), 0)::bigint AS income,
-               COALESCE(sum(t.amount) FILTER (WHERE t.type = 'expense' AND t.source <> 'system'), 0)::bigint AS expense,
-               count(*)::int AS count
-        FROM transactions t JOIN categories c ON c.id = t.category_id $where''', p);
+        -- Tổng thu/chi quy đổi về VND, không tính giao dịch hệ thống và không tính chuyển tiền giữa các ví.
+        SELECT
+          COALESCE(sum(to_base_vnd(t.amount, w.currency, cr.rate_hundredths))
+            FILTER (WHERE t.type = 'income' AND t.source <> 'system'), 0)::bigint AS income,
+          COALESCE(sum(to_base_vnd(t.amount, w.currency, cr.rate_hundredths))
+            FILTER (WHERE t.type = 'expense' AND t.source <> 'system'), 0)::bigint AS expense,
+          COALESCE(bool_or(w.currency <> 'VND')
+            FILTER (WHERE t.type IN ('income', 'expense') AND t.source <> 'system'), FALSE) AS approx,
+          count(*)::int AS count
+        FROM transactions t
+        JOIN wallets w ON w.id = t.wallet_id
+        LEFT JOIN wallets tw ON tw.id = t.to_wallet_id
+        LEFT JOIN categories c ON c.id = t.category_id
+        LEFT JOIN currency_rates cr ON cr.user_id = t.user_id AND cr.currency = w.currency
+        $where''', p);
     }
     return jsonOk({'items': rows.map(clean).toList(), 'next_cursor': next, 'totals': totals});
   }
 
   Future<Response> _get(Request req, String id) async {
     requireUuid(id);
-    final t = await c.db.one('$_select WHERE t.id = @id AND t.user_id = @u', {'id': id, 'u': req.userId});
+    final t = await c.db.one('$selectSql WHERE t.id = @id AND t.user_id = @u', {'id': id, 'u': req.userId});
     if (t == null) throw ApiError.notFound('Không tìm thấy giao dịch');
     final atts = await _attachments(id, req.userId);
     return jsonOk({...clean(t), 'attachments': atts});
@@ -125,7 +140,7 @@ class TransactionRoutes {
     final amount = f.integer('amount', min: 1, label: 'Số tiền');
     final walletId = f.uuid('wallet_id', label: 'Ví');
     final categoryId = f.uuid('category_id', label: 'Danh mục');
-    final occurred = f.has('occurred_at') ? _checkDate(f.dateTime('occurred_at', label: 'Thời gian')) : DateTime.now().toUtc();
+    final occurred = f.has('occurred_at') ? checkDate(f.dateTime('occurred_at', label: 'Thời gian')) : DateTime.now().toUtc();
     final note = f.optStr('note', max: 200, label: 'Ghi chú');
     final source = f.has('source') ? f.oneOf('source', ['manual', 'ai'], label: 'Nguồn') : 'manual';
 
@@ -138,7 +153,6 @@ class TransactionRoutes {
           'ON CONFLICT (user_id, idempotency_key) DO NOTHING RETURNING id',
           {'u': req.userId, 'w': walletId, 'c': categoryId, 't': type, 'a': amount, 'o': occurred, 'n': note, 's': source, 'k': key});
       if (ins == null) {
-        // Bấm hai lần hoặc mạng chập chờn gửi lại: trả về giao dịch đã tạo, không tạo thêm.
         final old = await s.row('SELECT id FROM transactions WHERE user_id = @u AND idempotency_key = @k',
             {'u': req.userId, 'k': key});
         return {'id': old!['id'], 'duplicate': true, 'warnings': <String>[]};
@@ -155,7 +169,7 @@ class TransactionRoutes {
     if (result['duplicate'] != true && type == 'expense') {
       await c.alerts.afterExpenseChange(req.userId, categoryId: categoryId, newTransactionId: result['id'] as String);
     }
-    final t = await c.db.one('$_select WHERE t.id = @id', {'id': result['id']});
+    final t = await c.db.one('$selectSql WHERE t.id = @id', {'id': result['id']});
     return jsonOk({...clean(t!), 'warnings': result['warnings'], 'duplicate': result['duplicate']},
         status: result['duplicate'] == true ? 200 : 201);
   }
@@ -172,12 +186,15 @@ class TransactionRoutes {
       if (old['source'] == 'system') {
         throw ApiError.badRequest('Giao dịch hệ thống không sửa được, hãy dùng điều chỉnh số dư', 'system_transaction');
       }
+      if (old['type'] == 'transfer') {
+        throw ApiError.badRequest('Giao dịch chuyển tiền được sửa qua /transfers/$id', 'use_transfer_endpoint');
+      }
       final type = f.has('type') ? f.oneOf('type', ['income', 'expense'], label: 'Loại giao dịch') : old['type'] as String;
       final amount = f.has('amount') ? f.integer('amount', min: 1, label: 'Số tiền') : old['amount'] as int;
       final walletId = f.has('wallet_id') ? f.uuid('wallet_id', label: 'Ví') : old['wallet_id'] as String;
       final categoryId = f.has('category_id') ? f.uuid('category_id', label: 'Danh mục') : old['category_id'] as String;
       final occurred = f.has('occurred_at')
-          ? _checkDate(f.dateTime('occurred_at', label: 'Thời gian'))
+          ? checkDate(f.dateTime('occurred_at', label: 'Thời gian'))
           : old['occurred_at'] as DateTime;
       final note = f.has('note') ? f.optStr('note', max: 200, label: 'Ghi chú') : old['note'] as String?;
 
@@ -193,13 +210,11 @@ class TransactionRoutes {
         return {'changed': false, 'type': type, 'old_type': old['type'], 'category_id': categoryId, 'fields': changed};
       }
 
-      // Khóa ví theo thứ tự cố định để tránh deadlock.
       final ws = {old['wallet_id'] as String, walletId}.toList()..sort();
       for (final w in ws) {
         await _wallet(s, req.userId, w, requireActive: w == walletId && w != old['wallet_id']);
       }
       await _category(s, req.userId, categoryId, type);
-      // Hoàn tác ảnh hưởng của giao dịch cũ rồi áp dụng giao dịch mới.
       await s.run('UPDATE wallets SET balance = balance - @d WHERE id = @w',
           {'d': _effect(old['type'] as String, old['amount'] as int), 'w': old['wallet_id']});
       await s.run('UPDATE wallets SET balance = balance + @d WHERE id = @w', {'d': _effect(type, amount), 'w': walletId});
@@ -210,13 +225,11 @@ class TransactionRoutes {
       await audit(s, req.userId, 'transaction', id, 'update', changed);
       return {'changed': true, 'type': type, 'old_type': old['type'], 'category_id': categoryId, 'fields': changed};
     });
-    // Đổi số tiền, danh mục hoặc loại thì xét lại cảnh báo chi bất thường của chính giao dịch này (6.3).
     final recheck = (res['fields'] as List).any((f) => f == 'amount' || f == 'category_id' || f == 'type');
     if (res['changed'] == true && res['type'] == 'expense') {
       await c.alerts.afterExpenseChange(req.userId,
           categoryId: res['category_id'] as String, editedTransactionId: recheck ? id : null);
     } else if (res['changed'] == true && res['old_type'] == 'expense') {
-      // Khoản chi đổi thành khoản thu: mức đã dùng của ngân sách giảm, cảnh báo bất thường (nếu có) được gỡ.
       await c.alerts.afterExpenseChange(req.userId, editedTransactionId: id);
     }
     return _get(req, id);
@@ -225,7 +238,7 @@ class TransactionRoutes {
   // ------------------------------------------------------------------ xóa / hoàn tác
   Future<Response> _delete(Request req, String id) async {
     requireUuid(id);
-    await c.db.tx((s) => _softDelete(s, req.userId, id));
+    await c.db.tx((s) => softDeleteTx(s, req.userId, id));
     await c.alerts.afterTransactionsDeleted(req.userId, [id]);
     return jsonOk({'id': id, 'deleted': true});
   }
@@ -236,35 +249,53 @@ class TransactionRoutes {
     if (ids.isEmpty) throw ApiError.badRequest('Chưa chọn giao dịch');
     await c.db.tx((s) async {
       for (final id in ids) {
-        await _softDelete(s, req.userId, id);
+        await softDeleteTx(s, req.userId, id);
       }
     });
     await c.alerts.afterTransactionsDeleted(req.userId, ids);
     return jsonOk({'deleted': ids.length});
   }
 
-  Future<void> _softDelete(Session s, String userId, String id) async {
-    // Giao dịch hệ thống (số dư ban đầu, điều chỉnh số dư) không sửa, không xóa được: số dư chỉ đổi qua
-    // giao dịch thật hoặc điều chỉnh số dư (3.1). Xóa nhiều mà có một giao dịch như vậy thì không xóa gì cả.
+  static Future<void> softDeleteTx(Session s, String userId, String id, {bool onlyTransfer = false}) async {
     final t = await s.row(
-        'UPDATE transactions SET deleted_at = now() WHERE id = @id AND user_id = @u AND deleted_at IS NULL '
-        "AND source <> 'system' RETURNING type, amount, wallet_id",
-        {'id': id, 'u': userId});
+      'UPDATE transactions SET deleted_at = now() WHERE id = @id AND user_id = @u AND deleted_at IS NULL '
+      "AND source <> 'system'${onlyTransfer ? " AND type = 'transfer'" : ''} "
+      'RETURNING type, amount, to_amount, wallet_id, to_wallet_id',
+      {'id': id, 'u': userId},
+    );
     if (t == null) {
-      final sys = await s.row(
+      if (!onlyTransfer) {
+        final sys = await s.row(
           "SELECT 1 FROM transactions WHERE id = @id AND user_id = @u AND deleted_at IS NULL AND source = 'system'",
-          {'id': id, 'u': userId});
-      if (sys != null) {
-        throw ApiError.badRequest(
+          {'id': id, 'u': userId},
+        );
+        if (sys != null) {
+          throw ApiError.badRequest(
             'Giao dịch hệ thống (số dư ban đầu, điều chỉnh số dư) không xóa được, hãy dùng điều chỉnh số dư',
-            'system_transaction');
+            'system_transaction',
+          );
+        }
       }
-      throw ApiError.notFound('Không tìm thấy giao dịch');
+      throw ApiError.notFound(onlyTransfer ? 'Không tìm thấy giao dịch chuyển tiền' : 'Không tìm thấy giao dịch');
     }
-    await s.run('UPDATE wallets SET balance = balance - @d WHERE id = @w',
-        {'d': _effect(t['type'] as String, t['amount'] as int), 'w': t['wallet_id']});
-    // Ảnh vẫn được giữ để hoàn tác.
-    await audit(s, userId, 'transaction', id, 'delete');
+    final type = t['type'] as String;
+    if (type == 'transfer') {
+      final fromId = t['wallet_id'] as String;
+      final toId = t['to_wallet_id'] as String;
+      final ids = [fromId, toId]..sort();
+      for (final wid in ids) {
+        await s.row('SELECT id FROM wallets WHERE id = @id FOR UPDATE', {'id': wid});
+      }
+      final amt = t['amount'] as int;
+      final toAmt = (t['to_amount'] as int?) ?? amt;
+      await s.run('UPDATE wallets SET balance = balance + @a WHERE id = @w', {'a': amt, 'w': fromId});
+      await s.run('UPDATE wallets SET balance = balance - @ta WHERE id = @w', {'ta': toAmt, 'w': toId});
+      await audit(s, userId, 'transfer', id, 'delete');
+    } else {
+      await s.run('UPDATE wallets SET balance = balance - @d WHERE id = @w',
+          {'d': _effect(type, t['amount'] as int), 'w': t['wallet_id']});
+      await audit(s, userId, 'transaction', id, 'delete');
+    }
   }
 
   Future<Response> _restore(Request req, String id) async {
@@ -272,16 +303,30 @@ class TransactionRoutes {
     final t = await c.db.tx((s) async {
       final t = await s.row(
           'UPDATE transactions SET deleted_at = NULL WHERE id = @id AND user_id = @u AND deleted_at IS NOT NULL '
-          'RETURNING type, amount, wallet_id, category_id',
+          'RETURNING type, amount, to_amount, wallet_id, to_wallet_id, category_id',
           {'id': id, 'u': req.userId});
       if (t == null) throw ApiError.notFound('Không tìm thấy giao dịch đã xóa');
-      await s.run('UPDATE wallets SET balance = balance + @d WHERE id = @w',
-          {'d': _effect(t['type'] as String, t['amount'] as int), 'w': t['wallet_id']});
-      await audit(s, req.userId, 'transaction', id, 'restore');
+      final type = t['type'] as String;
+      if (type == 'transfer') {
+        final fromId = t['wallet_id'] as String;
+        final toId = t['to_wallet_id'] as String;
+        final ids = [fromId, toId]..sort();
+        for (final wid in ids) {
+          await s.row('SELECT id FROM wallets WHERE id = @id FOR UPDATE', {'id': wid});
+        }
+        final amt = t['amount'] as int;
+        final toAmt = (t['to_amount'] as int?) ?? amt;
+        await s.run('UPDATE wallets SET balance = balance - @a WHERE id = @w', {'a': amt, 'w': fromId});
+        await s.run('UPDATE wallets SET balance = balance + @ta WHERE id = @w', {'ta': toAmt, 'w': toId});
+        await audit(s, req.userId, 'transfer', id, 'restore');
+      } else {
+        await s.run('UPDATE wallets SET balance = balance + @d WHERE id = @w',
+            {'d': _effect(type, t['amount'] as int), 'w': t['wallet_id']});
+        await audit(s, req.userId, 'transaction', id, 'restore');
+      }
       return t;
     });
     if (t['type'] == 'expense') {
-      // Hoàn tác xóa: xét lại ngưỡng ngân sách và chi bất thường cho khoản chi được khôi phục.
       await c.alerts.afterExpenseChange(req.userId, categoryId: t['category_id'] as String, newTransactionId: id);
     }
     return _get(req, id);
@@ -305,9 +350,8 @@ class TransactionRoutes {
 
   Future<Response> _upload(Request req, String id) async {
     requireUuid(id);
-    // Kiểm tra quyền sở hữu và số ảnh trước khi nhận tệp.
     final t = await c.db.one(
-        'SELECT (SELECT count(*) FROM transaction_attachments a WHERE a.transaction_id = t.id)::int AS n '
+        'SELECT type, (SELECT count(*) FROM transaction_attachments a WHERE a.transaction_id = t.id)::int AS n '
         'FROM transactions t WHERE t.id = @id AND t.user_id = @u AND t.deleted_at IS NULL',
         {'id': id, 'u': req.userId});
     if (t == null) throw ApiError.notFound('Không tìm thấy giao dịch');
@@ -368,7 +412,7 @@ class TransactionRoutes {
   // ------------------------------------------------------------------ tiện ích
   static int _effect(String type, int amount) => type == 'income' ? amount : -amount;
 
-  static DateTime _checkDate(DateTime d) {
+  static DateTime checkDate(DateTime d) {
     final now = DateTime.now().toUtc();
     if (d.isAfter(now.add(const Duration(days: 1)))) {
       throw ApiError.badRequest('Không chọn được ngày quá xa trong tương lai');
@@ -380,7 +424,7 @@ class TransactionRoutes {
   }
 
   Future<Map<String, dynamic>> _wallet(Session s, String userId, String id, {bool requireActive = false}) async {
-    final w = await s.row('SELECT id, balance, is_archived FROM wallets WHERE id = @id AND user_id = @u FOR UPDATE',
+    final w = await s.row('SELECT id, balance, currency, is_archived FROM wallets WHERE id = @id AND user_id = @u FOR UPDATE',
         {'id': id, 'u': userId});
     if (w == null) throw ApiError.badRequest('Ví không hợp lệ', 'invalid_wallet');
     if (requireActive && w['is_archived'] == true) {
