@@ -2,7 +2,7 @@
 
 Địa chỉ gốc của mọi API: `/api/v1`. Dữ liệu gửi và nhận dạng JSON (UTF-8). Thời gian theo chuẩn ISO 8601 (UTC). Số tiền là số nguyên, đơn vị đồng, tối đa 10 tỷ đồng (vượt thì trả 400 kèm thông báo nêu rõ giới hạn).
 
-Trừ các API `auth/*` và `health`, mọi API đều cần header `Authorization: Bearer <access_token>`. Server lấy mã người dùng từ token, không bao giờ lấy từ dữ liệu gửi lên.
+Trừ các API `auth/*` (riêng `auth/pin/change` và `auth/password/change` cần token) và `health`, mọi API đều cần header `Authorization: Bearer <access_token>`. Server lấy mã người dùng từ token, không bao giờ lấy từ dữ liệu gửi lên.
 
 Khi có lỗi, server trả về dạng: `{"error": {"code": "...", "message": "thông báo tiếng Việt"}}`. Các mã HTTP:
 
@@ -20,18 +20,26 @@ Khi có lỗi, server trả về dạng: `{"error": {"code": "...", "message": "
 | Phương thức | Đường dẫn | Mô tả |
 |---|---|---|
 | GET | /health | Không cần token. Truy vấn thử CSDL rồi trả `{"status":"ok"}`. |
-| POST | /auth/register | `{full_name, email, phone, password, terms_accepted: true, age_confirmed: true, min_age, terms_version, doc_sha256, app_version, locale}` trả về `{status: "pin_setup_required", pin_ticket, user}` (chưa cấp `access_token` cho tới khi tạo PIN). Ghi nhận bằng chứng đồng ý chỉ-thêm vào `user_consents`. |
+| POST | /auth/register | `{full_name, email, phone, password, terms_accepted: true, age_confirmed: true, min_age, terms_version, doc_sha256, app_version, locale}` trả về `{status: "pin_setup_required", pin_ticket, user}` (chưa cấp `access_token` cho tới khi tạo PIN). Thiếu `terms_accepted: true` thì `400 terms_required`, thiếu `age_confirmed: true` thì `400 age_required`. Ghi nhận bằng chứng đồng ý chỉ-thêm vào `user_consents`. |
 | POST | /auth/login | `{identifier (hoặc email), password}` — nhận Email hoặc SĐT (`0...` / `+84...`). Đúng mật khẩu chỉ trả về `{pin_status: "required"\|"setup_required", pin_ticket (5 phút), user}`, chưa cấp `access_token` cho tới khi qua bước PIN (mọi API dữ liệu trả `403 pin_required` nếu gọi bằng `pin_ticket`). |
 | POST | /auth/pin/setup | `Bearer <pin_ticket>` + `{pin, sync_local?}` thiết lập băm PIN (`bcrypt`) lần đầu cho tài khoản chưa có PIN trên máy chủ, sau đó cấp `{access_token, refresh_token, expires_in, user}`. |
 | POST | /auth/pin/verify | `Bearer <pin_ticket \| access_token>` + `{pin}` kiểm tra mã PIN với bộ đếm bền vững và khóa lũy tiến (sai 5 lần khóa 30s → 1p → 5p → 15p → 1h; lần 10 thu hồi phiên & trả `423 pin_reset_required`). |
 | POST | /auth/pin/change | `Bearer <access_token>` + `{current_pin, new_pin}` đổi mã PIN trên máy chủ. |
 | POST | /auth/pin/forgot/request, /verify, /confirm | Luồng "Quên mã PIN?": gửi mã xác minh 6 chữ số tới email đã đăng ký (mặc định chế độ mô phỏng học thuật ghi log máy chủ, hoặc gửi qua Brevo HTTPS nếu cấu hình), xác minh OTP rồi đặt PIN mới. |
+| POST | /auth/password/forgot/request | Không cần token. `{identifier}` (email hoặc SĐT) gửi mã 6 chữ số (10 phút) tới email đăng ký của tài khoản, trả `{message, expires_in: 600, reset_ticket, delivery}` (`delivery` là chế độ gửi của server: `email` hoặc `simulated`). Phản hồi giống nhau dù tài khoản có tồn tại hay không. Tối đa 5 lần/15 phút mỗi tài khoản (email và SĐT của cùng tài khoản tính chung), 20 lần/15 phút mỗi IP. |
+| POST | /auth/password/forgot/confirm | `Bearer <reset_ticket>` + `{code, new_password}`. Sai mã: `400 invalid_code` (còn N lần), sai 5 lần: `429 code_exhausted`, mã hết hạn/đã dùng: `400 code_expired`, mật khẩu yếu: `400 weak_password` (không tính là nhập sai mã). Đúng: đổi mật khẩu, gỡ khóa đăng nhập, **hủy mọi phiên và mã thiết bị**, gửi thư báo; người dùng đăng nhập lại và vẫn phải nhập PIN. Vé loại `code_pending` không dùng được cho các API PIN. |
+| POST | /auth/password/change | `Bearer <access_token>` + `{current_password, new_password, refresh_token?}`. Lỗi: `invalid_current_password` (sai 5 lần/15 phút thì `429`), `same_password`, `weak_password`. Giữ phiên có `refresh_token` gửi kèm, hủy các phiên khác, trả `{changed: true, other_sessions_revoked}`. |
 | POST | /auth/refresh | `{refresh_token}` xoay vòng cặp token mới (chỉ hợp lệ khi tài khoản đã có PIN và không ở trạng thái `pin_reset_required`). |
 | POST | /auth/logout | `{refresh_token, push_token?}` hủy phiên hiện tại và mã thiết bị. |
-| GET, PATCH | /me | Thông tin tài khoản, trạng thái đồng ý hiện hành (`consents`) và cập nhật họ tên (`PATCH /me`). |
+| GET, PATCH | /me | Thông tin tài khoản, trạng thái đồng ý hiện hành (`consents`) và cập nhật họ tên (`PATCH /me`). Đổi email/SĐT dùng các API `/account/*` bên dưới. |
 | GET, POST | /consents | Đọc lịch sử đồng ý hoặc ghi thêm bản ghi đồng ý/rút lại chỉ-thêm (`terms_and_privacy`, `age_confirmation`, `third_party_ai`, `push_notifications`). |
 | GET, PATCH | /settings | `{budget_alerts_enabled, smart_alerts_enabled, ai_third_party_enabled, push_notifications_enabled, timezone}` |
-| POST, DELETE | /devices | `{push_token, platform}` đăng ký hoặc hủy mã nhận thông báo đẩy (chỉ cho phép khi `push_notifications_enabled = true`). |
+| POST, DELETE | /devices | `{push_token, platform}` đăng ký hoặc hủy mã nhận thông báo đẩy (chỉ cho phép khi `push_notifications_enabled = true`). Server chỉ gửi thông báo đẩy tới người dùng đang bật `push_notifications_enabled`. |
+| POST | /account/email/request | `{new_email, password}` xác nhận mật khẩu rồi gửi mã 6 chữ số tới **email mới**, trả `{masked_email, expires_in, delivery}`. Lỗi: `invalid_password`, `invalid_email`, `same_email`, `409 email_taken`. |
+| POST | /account/email/confirm | `{code}` (mã mới nhất). Đúng thì đổi email, gửi thư báo tới email cũ, trả hồ sơ như `GET /me`. Lỗi như mã quên mật khẩu (`invalid_code`, `code_exhausted`, `code_expired`); email mới đã bị tài khoản khác dùng trong lúc chờ thì `409 email_taken` và mã không bị tiêu. |
+| PATCH | /account/phone | `{phone, password}` đổi số điện thoại (chuẩn hóa `+84...`), trả hồ sơ. Lỗi: `invalid_phone`, `invalid_password`, `same_phone`, `409 phone_taken`. Chưa xác minh bằng SMS (giống lúc đăng ký). |
+| GET | /account/export | Tải bản sao dữ liệu dạng tệp JSON (`content-disposition: attachment`): hồ sơ, cài đặt, đồng ý, ví, tỷ giá, danh mục, giao dịch (kể cả đã xóa mềm), thông tin ảnh (không kèm tệp), ngân sách, cảnh báo, gợi ý AI, 100 phiên đăng nhập và 1.000 dòng nhật ký thay đổi gần nhất. Không chứa mật khẩu, PIN, mã xác minh, token, khóa tệp ảnh. Tối đa 5 lần/giờ. |
+| POST | /account/delete | `{password}` xóa tài khoản và toàn bộ dữ liệu (khóa ngoại `ON DELETE CASCADE`), xóa tệp ảnh trong kho, gửi thư báo; trả `204`. Sai mật khẩu: `400 invalid_password` (5 lần/15 phút). Không hoàn tác được. |
 
 ## Ví & Chuyển tiền giữa các ví (UC04 & Mục 10–11)
 | Phương thức | Đường dẫn | Mô tả |

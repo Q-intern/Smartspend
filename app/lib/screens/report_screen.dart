@@ -392,7 +392,9 @@ class _SummaryCompare extends StatelessWidget {
 
   static String _d(String s) {
     final d = DateTime.parse(s);
-    return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
+    final dm = '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
+    // Kỳ so sánh không thuộc năm nay (vd báo cáo theo năm) thì ghi cả năm cho khỏi nhầm.
+    return d.year == DateTime.now().year ? dm : '$dm/${d.year}';
   }
 }
 

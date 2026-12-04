@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../core/api_client.dart';
 import '../core/currencies.dart';
 import '../core/format.dart';
+import '../core/images.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../state/app_data.dart';
@@ -20,6 +21,17 @@ import 'tx_form_screen.dart';
 
 /// 4.3 Danh sách giao dịch: nhóm theo ngày (tổng thu/chi mỗi ngày), tìm kiếm không dấu,
 /// lọc theo ngày/loại/danh mục/ví, tải thêm khi cuộn; giữ để chọn nhiều và xóa.
+/// Cầu nối để khung 5 tab (Shell) bỏ chọn nhiều ở tab Giao dịch: nút Back của Android bỏ chọn trước,
+/// và chuyển sang tab khác thì không giữ lại trạng thái "Đã chọn N".
+class TxSelectionBridge {
+  bool Function()? _clearIfSelecting;
+
+  /// Bỏ chọn nếu đang chọn nhiều; trả về true nếu vừa bỏ chọn.
+  bool clearIfSelecting() => _clearIfSelecting?.call() ?? false;
+}
+
+final txSelectionBridge = TxSelectionBridge();
+
 class TransactionsScreen extends StatefulWidget {
   final String? initialCategoryId;
   final String? initialWalletId;
@@ -92,10 +104,18 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
     _scroll.addListener(() {
       if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 300) _more();
     });
+    if (!widget.standalone) txSelectionBridge._clearIfSelecting = _clearSelection;
+  }
+
+  bool _clearSelection() {
+    if (_selected.isEmpty || !mounted) return false;
+    setState(_selected.clear);
+    return true;
   }
 
   @override
   void dispose() {
+    if (txSelectionBridge._clearIfSelecting == _clearSelection) txSelectionBridge._clearIfSelecting = null;
     _debounce?.cancel();
     _search.dispose();
     _scroll.dispose();
@@ -185,6 +205,16 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                   messenger.showSnackBar(SnackBar(content: Text('Chưa hoàn tác được $failed giao dịch: $error')));
                 }
               }));
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.status == 404) {
+        // Có giao dịch đã bị xóa ở thiết bị khác: server không xóa gì. Bỏ chọn và tải lại danh sách.
+        setState(_selected.clear);
+        await data.afterTxChange();
+        if (mounted) showInfo(context, 'Có giao dịch đã bị xóa ở thiết bị khác. Danh sách đã được tải lại, hãy chọn lại.');
+      } else {
+        showError(context, e);
+      }
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -661,8 +691,8 @@ class _TxDetailScreenState extends State<TxDetailScreen> {
                   child: Text(systemTxHint, style: TextStyle(color: context.muted, fontSize: 12.5)),
                 ),
               if (canEdit) ...[
-                SectionTitle('Ảnh (${t.attachments.length + _pending.length}/3)',
-                    trailing: t.attachments.length + _pending.length < 3
+                SectionTitle('Ảnh (${t.attachments.length + _pending.length}/$maxImagesPerTx)',
+                    trailing: t.attachments.length + _pending.length < maxImagesPerTx
                         ? TextButton.icon(onPressed: _addPhoto, icon: const Icon(Icons.add_a_photo_outlined), label: const Text('Thêm ảnh'))
                         : null),
                 if (t.attachments.isEmpty && _pending.isEmpty)

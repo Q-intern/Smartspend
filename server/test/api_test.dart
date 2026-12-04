@@ -109,6 +109,7 @@ void main() {
         'phone': Api.uniquePhone(),
         'password': 'abcdefgh',
         'terms_accepted': true,
+        'age_confirmed': true,
       });
       expect(s, 400);
       expect(b['error']['code'], 'weak_password');
@@ -119,6 +120,7 @@ void main() {
         'phone': Api.uniquePhone(),
         'password': 'abc12345',
         'terms_accepted': true,
+        'age_confirmed': true,
       });
       expect(s, 400);
 
@@ -129,6 +131,7 @@ void main() {
         'phone': '012345',
         'password': 'abc12345',
         'terms_accepted': true,
+        'age_confirmed': true,
       });
       expect([s, b['error']['code']], [400, 'invalid_phone']);
 
@@ -157,6 +160,7 @@ void main() {
         'phone': Api.uniquePhone(),
         'password': 'abc12345',
         'terms_accepted': true,
+        'age_confirmed': true,
       });
       expect([s, b['error']['code']], [409, 'email_taken']);
 
@@ -167,6 +171,7 @@ void main() {
         'phone': '+84${localPhone.substring(1)}',
         'password': 'abc12345',
         'terms_accepted': true,
+        'age_confirmed': true,
       });
       expect([s, b['error']['code']], [409, 'phone_taken']);
 
@@ -1162,6 +1167,242 @@ void main() {
       expect(list['active']['third_party_ai']['granted'], false);
       final aiHistory = (list['items'] as List).where((x) => x['purpose'] == 'third_party_ai').toList();
       expect(aiHistory.length, 2, reason: 'lưu lịch sử chỉ-thêm gồm cả lần bật và lần rút lại');
+    });
+  });
+  group('Tài khoản: quên/đổi mật khẩu, đổi email/SĐT, xuất và xóa dữ liệu', () {
+    /// Đọc mã 6 số mới nhất gửi tới [email] có tiêu đề chứa [subject] trong hộp thư mô phỏng.
+    Future<String> mailCode(String email, String subject) async {
+      final mailbox = await File('./storage/simulated_mailbox.log').readAsString();
+      final blocks = mailbox
+          .split('[HỘP THƯ MÔ PHỎNG HỌC THUẬT - SMARTSPEND]')
+          .where((b) => b.contains('Gửi tới        : $email') && b.contains(subject));
+      expect(blocks, isNotEmpty, reason: 'không thấy thư "$subject" gửi tới $email');
+      return RegExp(r'Mã xác minh\s*:\s*(\d{6})').firstMatch(blocks.last)!.group(1)!;
+    }
+
+    Future<(int, dynamic)> login(String id, String pw) => Api().post('/auth/login', {'identifier': id, 'password': pw});
+
+    test('quên mật khẩu: mã 6 số qua email, sai mã bị đếm, đặt lại xong hủy mọi phiên, vẫn phải nhập PIN', () async {
+      final a = await Api.register();
+      final email = a.user!['email'] as String;
+      final phone = a.user!['phone'] as String;
+
+      // Tài khoản không tồn tại: phản hồi giống hệt (có vé), nhưng vé không dùng được
+      final (us, ub) = await Api().post('/auth/password/forgot/request', {'identifier': 'khongco${uid()}@example.com'});
+      expect(us, 200, reason: '$ub');
+      expect(ub['reset_ticket'], isA<String>());
+      final ghost = Api()..access = ub['reset_ticket'] as String;
+      final (gs, gb) = await ghost.post('/auth/password/forgot/confirm', {'code': '123456', 'new_password': 'matkhaumoi456'});
+      expect([gs, gb['error']['code']], [400, 'code_expired']);
+
+      // Xin mã bằng số điện thoại (dạng 09...), mã gửi tới email đăng ký và không nằm trong phản hồi HTTP
+      final local = '0${phone.substring(3)}';
+      final (rs, rb) = await Api().post('/auth/password/forgot/request', {'identifier': local});
+      expect(rs, 200, reason: '$rb');
+      expect(rb['delivery'], 'simulated', reason: 'server chạy thử chưa cấu hình Brevo');
+      expect(ub['delivery'], rb['delivery'], reason: 'chế độ gửi giống nhau dù tài khoản có tồn tại hay không');
+      expect(rb.toString().contains(RegExp(r'\b\d{6}\b')), false, reason: 'không lộ mã trong phản hồi');
+      final code = await mailCode(email, 'đặt lại mật khẩu');
+      final t = Api()..access = rb['reset_ticket'] as String;
+
+      // Vé quên mật khẩu không dùng thay được vé chờ PIN
+      final (pvs, _) = await t.post('/auth/pin/verify', {'pin': '246810'});
+      expect(pvs, 401);
+
+      // Mật khẩu mới yếu: báo lỗi, không tính là nhập sai mã
+      final (ws, wb) = await t.post('/auth/password/forgot/confirm', {'code': code, 'new_password': '12345678'});
+      expect([ws, wb['error']['code']], [400, 'weak_password']);
+      // Sai mã: còn 4 lần
+      final (bs, bb) = await t.post('/auth/password/forgot/confirm',
+          {'code': code == '000000' ? '111111' : '000000', 'new_password': 'matkhaumoi456'});
+      expect([bs, bb['error']['code']], [400, 'invalid_code']);
+      expect(bb['error']['details']['remaining_attempts'], 4);
+      // Đúng mã
+      final (okS, okB) = await t.post('/auth/password/forgot/confirm', {'code': code, 'new_password': 'matkhaumoi456'});
+      expect(okS, 200, reason: '$okB');
+
+      // Dùng lại mã/vé: bị từ chối
+      final (again, againB) = await t.post('/auth/password/forgot/confirm', {'code': code, 'new_password': 'matkhaumoi789'});
+      expect([again, againB['error']['code']], [400, 'code_expired']);
+      // Phiên cũ bị thu hồi
+      final (refS, _) = await Api().post('/auth/refresh', {'refresh_token': a.refresh});
+      expect(refS, 401);
+      // Mật khẩu cũ hết dùng được, mật khẩu mới chỉ cho vé chờ PIN (vẫn phải nhập PIN)
+      final (oldS, _) = await login(email, 'matkhau123');
+      expect(oldS, 401);
+      final (newS, newB) = await login(email, 'matkhaumoi456');
+      expect(newS, 200, reason: '$newB');
+      expect(newB['status'], 'pin_required');
+      expect(newB['access_token'], isNull);
+    });
+
+    test('đăng ký thiếu xác nhận tuổi thì bị từ chối (không mặc định là đã xác nhận)', () async {
+      final (s, b) = await Api().post('/auth/register', {
+        'full_name': 'Thiếu tuổi',
+        'email': 'tuoi${DateTime.now().microsecondsSinceEpoch}@example.com',
+        'phone': Api.uniquePhone(),
+        'password': 'matkhau123',
+        'terms_accepted': true,
+      });
+      expect([s, b['error']['code']], [400, 'age_required']);
+    });
+
+    test('quên mật khẩu: sai mã 5 lần thì hủy mã', () async {
+      final a = await Api.register();
+      final (_, rb) = await Api().post('/auth/password/forgot/request', {'identifier': a.user!['email']});
+      final code = await mailCode(a.user!['email'] as String, 'đặt lại mật khẩu');
+      final t = Api()..access = rb['reset_ticket'] as String;
+      final wrong = code == '000000' ? '111111' : '000000';
+      for (var i = 1; i <= 4; i++) {
+        final (s, _) = await t.post('/auth/password/forgot/confirm', {'code': wrong, 'new_password': 'matkhaumoi456'});
+        expect(s, 400);
+      }
+      final (s5, b5) = await t.post('/auth/password/forgot/confirm', {'code': wrong, 'new_password': 'matkhaumoi456'});
+      expect([s5, b5['error']['code']], [429, 'code_exhausted']);
+      final (s6, b6) = await t.post('/auth/password/forgot/confirm', {'code': code, 'new_password': 'matkhaumoi456'});
+      expect([s6, b6['error']['code']], [400, 'code_expired'], reason: 'mã đã bị hủy thì nhập đúng cũng không được');
+    });
+
+    test('đổi mật khẩu: cần mật khẩu hiện tại, giữ phiên đang dùng, hủy phiên ở máy khác', () async {
+      final a = await Api.register();
+      final email = a.user!['email'] as String;
+      // Phiên thứ hai trên "máy khác"
+      final (_, lb) = await login(email, 'matkhau123');
+      final other = Api()..access = lb['pin_ticket'] as String;
+      final (_, ob) = await other.post('/auth/pin/verify', {'pin': '246810'});
+      final otherRefresh = ob['refresh_token'] as String;
+
+      // Chưa đăng nhập thì không gọi được
+      final (noAuth, _) = await Api().post('/auth/password/change', {'current_password': 'matkhau123', 'new_password': 'matkhaumoi456'});
+      expect(noAuth, 401);
+      var (s, b) = await a.post('/auth/password/change', {'current_password': 'saimatkhau1', 'new_password': 'matkhaumoi456'});
+      expect([s, b['error']['code']], [400, 'invalid_current_password']);
+      (s, b) = await a.post('/auth/password/change', {'current_password': 'matkhau123', 'new_password': 'matkhau123'});
+      expect([s, b['error']['code']], [400, 'same_password']);
+      (s, b) = await a.post('/auth/password/change', {'current_password': 'matkhau123', 'new_password': 'yeu'});
+      expect([s, b['error']['code']], [400, 'weak_password']);
+      (s, b) = await a.post('/auth/password/change',
+          {'current_password': 'matkhau123', 'new_password': 'matkhaumoi456', 'refresh_token': a.refresh});
+      expect(s, 200, reason: '$b');
+      expect(b['other_sessions_revoked'], greaterThanOrEqualTo(1));
+
+      final (keepS, _) = await Api().post('/auth/refresh', {'refresh_token': a.refresh});
+      expect(keepS, 200, reason: 'phiên đang dùng được giữ lại');
+      final (otherS, _) = await Api().post('/auth/refresh', {'refresh_token': otherRefresh});
+      expect(otherS, 401, reason: 'phiên ở máy khác bị hủy');
+      expect((await login(email, 'matkhau123')).$1, 401);
+      expect((await login(email, 'matkhaumoi456')).$1, 200);
+    });
+
+    test('đổi email: xác nhận mật khẩu, mã gửi tới email mới, báo cho email cũ; đổi số điện thoại', () async {
+      final a = await Api.register();
+      final b2 = await Api.register();
+      final oldEmail = a.user!['email'] as String;
+      final newEmail = 'moi${DateTime.now().microsecondsSinceEpoch}@example.com';
+
+      var (s, b) = await a.post('/account/email/request', {'new_email': newEmail, 'password': 'sai12345'});
+      expect([s, b['error']['code']], [400, 'invalid_password']);
+      (s, b) = await a.post('/account/email/request', {'new_email': b2.user!['email'], 'password': 'matkhau123'});
+      expect([s, b['error']['code']], [409, 'email_taken']);
+      (s, b) = await a.post('/account/email/request', {'new_email': 'khong-phai-email', 'password': 'matkhau123'});
+      expect([s, b['error']['code']], [400, 'invalid_email']);
+      (s, b) = await a.post('/account/email/request', {'new_email': newEmail.toUpperCase(), 'password': 'matkhau123'});
+      expect(s, 200, reason: '$b');
+      expect(b['masked_email'], isNot(contains(newEmail)));
+
+      final code = await mailCode(newEmail, 'Xác minh địa chỉ email mới');
+      (s, b) = await a.post('/account/email/confirm', {'code': code == '000000' ? '111111' : '000000'});
+      expect([s, b['error']['code']], [400, 'invalid_code']);
+      (s, b) = await a.post('/account/email/confirm', {'code': code});
+      expect(s, 200, reason: '$b');
+      expect(b['email'], newEmail);
+      expect((await login(oldEmail, 'matkhau123')).$1, 401);
+      expect((await login(newEmail, 'matkhau123')).$1, 200);
+      final mailbox = await File('./storage/simulated_mailbox.log').readAsString();
+      expect(mailbox.contains('Gửi tới        : $oldEmail'), true);
+
+      // Email mới bị người khác chiếm trong lúc chờ mã: báo 409 và KHÔNG tiêu mã (hoàn tác giao dịch)
+      final c3 = await Api.register();
+      final contested = 'tranh${DateTime.now().microsecondsSinceEpoch}@example.com';
+      (s, b) = await a.post('/account/email/request', {'new_email': contested, 'password': 'matkhau123'});
+      expect(s, 200, reason: '$b');
+      final codeA = await mailCode(contested, 'Xác minh địa chỉ email mới');
+      (s, b) = await c3.post('/account/email/request', {'new_email': contested, 'password': 'matkhau123'});
+      final codeC = await mailCode(contested, 'Xác minh địa chỉ email mới');
+      (s, b) = await c3.post('/account/email/confirm', {'code': codeC});
+      expect(s, 200, reason: '$b');
+      (s, b) = await a.post('/account/email/confirm', {'code': codeA});
+      expect([s, b['error']['code']], [409, 'email_taken']);
+      (s, b) = await a.post('/account/email/confirm', {'code': codeA});
+      expect([s, b['error']['code']], [409, 'email_taken'], reason: 'mã chưa bị tiêu nên lần sau vẫn báo trùng email, không báo hết hạn');
+      expect(mailbox.contains('Email tài khoản đã được thay đổi'), true);
+
+      // Đổi số điện thoại
+      (s, b) = await a.patch('/account/phone', {'phone': '12345', 'password': 'matkhau123'});
+      expect([s, b['error']['code']], [400, 'invalid_phone']);
+      (s, b) = await a.patch('/account/phone', {'phone': b2.user!['phone'], 'password': 'matkhau123'});
+      expect([s, b['error']['code']], [409, 'phone_taken']);
+      final newPhone = Api.uniquePhone();
+      (s, b) = await a.patch('/account/phone', {'phone': newPhone, 'password': 'sai12345'});
+      expect([s, b['error']['code']], [400, 'invalid_password']);
+      (s, b) = await a.patch('/account/phone', {'phone': newPhone, 'password': 'matkhau123'});
+      expect(s, 200, reason: '$b');
+      expect(b['phone'], '+84${newPhone.substring(1)}');
+      expect((await login(newPhone, 'matkhau123')).$1, 200);
+    });
+
+    test('xuất dữ liệu: đủ các phần, không có mật khẩu/PIN/token', () async {
+      final a = await Api.register();
+      final w = await cashWallet(a);
+      final cat = await catByName(a, 'Ăn uống');
+      await addTx(a, wallet: w['id'], cat: cat['id'], amount: 45000, note: 'phở');
+      final (s, b) = await a.get('/account/export');
+      expect(s, 200, reason: '$b');
+      expect(b['format'], 'smartspend-export');
+      expect(b['profile']['email'], a.user!['email']);
+      expect((b['transactions'] as List).length, 1);
+      expect((b['categories'] as List).length, 12);
+      expect((b['consents'] as List).length, greaterThanOrEqualTo(2));
+      final text = jsonEncode(b);
+      for (final secret in ['password_hash', 'pin_hash', 'token_hash', 'code_hash', 'storage_key', a.refresh!]) {
+        expect(text.contains(secret), false, reason: 'bản xuất không được chứa $secret');
+      }
+    });
+
+    test('xóa tài khoản: cần mật khẩu, xóa hết dữ liệu và ảnh, không đăng nhập lại được', () async {
+      final a = await Api.register();
+      final other = await Api.register();
+      final w = await cashWallet(a);
+      final cat = await catByName(a, 'Ăn uống');
+      final t = await addTx(a, wallet: w['id'], cat: cat['id']);
+      final up = await a.upload(t['id'], img.encodePng(img.Image(width: 20, height: 20)));
+      expect(up.statusCode, 201, reason: up.body);
+      final attId = jsonDecode(up.body)['id'];
+
+      var (s, b) = await a.post('/account/delete', {'password': 'sai12345'});
+      expect([s, b['error']['code']], [400, 'invalid_password']);
+      // Đếm tệp ảnh trong kho cục bộ (STORAGE_DRIVER=local) trước và sau khi xóa
+      int countFiles() {
+        final d = Directory('./storage/attachments');
+        return d.existsSync() ? d.listSync(recursive: true).whereType<File>().length : 0;
+      }
+      final before = countFiles();
+      (s, b) = await a.post('/account/delete', {'password': 'matkhau123'});
+      expect(s, 204, reason: '$b');
+      expect(countFiles(), before - 1, reason: 'tệp ảnh của tài khoản bị xóa khỏi kho');
+
+      expect((await login(a.user!['email'] as String, 'matkhau123')).$1, 401);
+      final (rs, _) = await Api().post('/auth/refresh', {'refresh_token': a.refresh});
+      expect(rs, 401);
+      // Ảnh của tài khoản đã xóa không còn
+      final (gs, _) = await other.get('/attachments/$attId');
+      expect(gs, 404);
+      // Tài khoản khác không bị ảnh hưởng
+      final (os, ob) = await other.get('/wallets');
+      expect(os, 200, reason: '$ob');
+      // Email và số điện thoại được giải phóng để đăng ký lại
+      final again = await Api.register(a.user!['email'] as String, '0${(a.user!['phone'] as String).substring(3)}');
+      expect(again.user!['email'], a.user!['email']);
     });
   });
 }

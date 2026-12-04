@@ -5,7 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -54,16 +53,6 @@ class MainActivity : FlutterFragmentActivity() {
                     "takeLaunchPayload" -> {
                         result.success(launchPayload)
                         launchPayload = null
-                    }
-                    "openMailto" -> {
-                        val rawUri = call.argument<String>("uri") ?: ""
-                        try {
-                            val mailIntent = Intent(Intent.ACTION_SENDTO, Uri.parse(rawUri))
-                            startActivity(mailIntent)
-                            result.success(true)
-                        } catch (_: Exception) {
-                            result.success(false)
-                        }
                     }
                     else -> result.notImplemented()
                 }

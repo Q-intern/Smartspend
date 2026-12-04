@@ -25,8 +25,6 @@ class RateLimiter {
     return list.length;
   }
 
-  void reset(String key) => _hits.remove(key);
-
   void _gc(DateTime now) {
     _hits.removeWhere((_, v) {
       v.removeWhere((t) => now.difference(t) > window);

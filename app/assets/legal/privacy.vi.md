@@ -42,7 +42,7 @@ Chính sách được xây dựng trên cơ sở các văn bản pháp luật Vi
 | Nhóm dữ liệu | Chi tiết các trường dữ liệu | Dạng lưu trữ và nơi lưu |
 |---|---|---|
 | Định danh và liên hệ | Họ tên, địa chỉ email, số điện thoại di động Việt Nam | Lưu trên máy chủ cơ sở dữ liệu và bản đệm mã hóa AES-256 trên thiết bị |
-| Bảo mật và xác thực | Mật khẩu, mã PIN 6 chữ số, mã phiên đăng nhập, bộ đếm số lần nhập sai, mã đặt lại PIN qua email | Mật khẩu và mã PIN **chỉ lưu dưới dạng bản băm có muối** (bcrypt trên máy chủ; PBKDF2-HMAC-SHA256 trong Keychain/Keystore trên thiết bị), không bao giờ lưu văn bản thuần. Sinh trắc học do hệ điều hành thiết bị kiểm tra, chúng tôi không thu mẫu vân tay hay khuôn mặt |
+| Bảo mật và xác thực | Mật khẩu, mã PIN 6 chữ số, mã phiên đăng nhập, bộ đếm số lần nhập sai, mã xác minh email (đặt lại PIN, đặt lại mật khẩu, đổi email) | Mật khẩu và mã PIN **chỉ lưu dưới dạng bản băm có muối** (bcrypt trên máy chủ; PBKDF2-HMAC-SHA256 trong Keychain/Keystore trên thiết bị), không bao giờ lưu văn bản thuần. Sinh trắc học do hệ điều hành thiết bị kiểm tra, chúng tôi không thu mẫu vân tay hay khuôn mặt |
 | Dữ liệu tài chính tự nhập *(nhạy cảm)* | Tên ví, loại ví, đơn vị tiền tệ, tỷ giá, số dư ghi chép, danh mục, giao dịch thu/chi/chuyển tiền giữa các ví, thời gian giao dịch, ghi chú, hạn mức ngân sách, cảnh báo | Lưu trên cơ sở dữ liệu PostgreSQL gắn riêng với mã tài khoản của bạn; bản đệm ngoại tuyến trên máy được mã hóa bằng khóa dữ liệu cục bộ |
 | Ảnh hóa đơn đính kèm | Tối đa 3 ảnh chứng từ cho mỗi giao dịch do bạn chụp hoặc chọn từ thư viện | Đã được thu nhỏ kích thước, chuyển sang định dạng JPEG và **tự động xóa toàn bộ siêu dữ liệu EXIF (bao gồm vị trí GPS)** trước khi lưu vào kho tệp riêng tư |
 | Nội dung gửi cho AI *(khi bạn bật tùy chọn)* | Câu văn bản bạn gõ ở mục nhập nhanh (tối đa 300 ký tự) kèm danh sách tên danh mục/tên ví; hoặc số liệu tổng hợp chi tiêu theo danh mục (không kèm họ tên, email, SĐT hay số dư ví) | Truyền qua kết nối mã hóa TLS tới dịch vụ AI khi bạn đã đồng ý riêng; thẻ gợi ý kết quả lưu trong cơ sở dữ liệu tài khoản |
@@ -55,7 +55,7 @@ Chúng tôi xử lý dữ liệu theo từng mục đích cụ thể dưới đ�
 
 | Mục đích xử lý | Dữ liệu sử dụng | Phân loại đồng ý |
 |---|---|---|
-| Tạo tài khoản, xác thực đăng nhập bằng mật khẩu kèm mã PIN và khôi phục mã PIN qua email | Họ tên, email, số điện thoại, bản băm mật khẩu, bản băm mã PIN, mã xác minh email | Cần thiết để cung cấp dịch vụ |
+| Tạo tài khoản, xác thực đăng nhập bằng mật khẩu kèm mã PIN, khôi phục mã PIN và mật khẩu qua email, đổi email/số điện thoại | Họ tên, email, số điện thoại, bản băm mật khẩu, bản băm mã PIN, mã xác minh email | Cần thiết để cung cấp dịch vụ |
 | Ghi chép ví đa tiền tệ, giao dịch thu/chi, chuyển tiền nội bộ, theo dõi ngân sách, lập báo cáo và cảnh báo trong ứng dụng | Dữ liệu ví, danh mục, giao dịch, ngân sách, ảnh hóa đơn đã xóa EXIF | Cần thiết để cung cấp dịch vụ |
 | Bảo vệ an toàn thông tin, chống dò mật khẩu, chống dò mã PIN và ngăn chặn truy cập trái phép | Địa chỉ IP tạm thời trong RAM, bộ đếm đăng nhập/nhập PIN sai, mã phiên | Cần thiết để cung cấp dịch vụ |
 | Lưu trữ bằng chứng đồng ý, xác nhận độ tuổi và giải quyết yêu cầu, khiếu nại của bạn | Bản ghi bằng chứng đồng ý, thông tin liên hệ của bạn | Cần thiết để cung cấp dịch vụ |
@@ -81,7 +81,7 @@ Trong mục này, *bên xử lý dữ liệu* là đơn vị cung cấp hạ t�
 | Supabase, Inc. (trên hạ tầng đám mây AWS) | Bên xử lý lưu trữ CSDL và kho ảnh riêng tư | Bản ghi cơ sở dữ liệu tài khoản, giao dịch đã phân tách và tệp ảnh hóa đơn JPEG đã xóa EXIF | Lưu trữ dữ liệu ứng dụng và ảnh chứng từ | Ngoài Việt Nam (Singapore — vùng Đông Nam Á) |
 | Google LLC — Google Gemini API *(chỉ khi bạn bật đồng ý AI)* | Nhà cung cấp dịch vụ xử lý AI theo yêu cầu | Câu văn bản bạn gõ kèm tên danh mục/tên ví; số liệu thống kê tổng hợp không kèm tên/email/SĐT/số dư | Tạo bản nháp giao dịch và thẻ gợi ý chi tiêu | Ngoài Việt Nam (Hoa Kỳ / hạ tầng toàn cầu của Google) |
 | Google LLC — Firebase Cloud Messaging *(chỉ khi bạn bật thông báo đẩy)* | Nhà cung cấp dịch vụ thông báo đẩy | Mã nhận thông báo `push_token`, loại hệ điều hành, tiêu đề cảnh báo không chứa số tiền | Gửi thông báo cảnh báo ngân sách về thiết bị | Ngoài Việt Nam (Hoa Kỳ / hạ tầng toàn cầu của Google) |
-| Dịch vụ gửi email xác minh đặt lại PIN *(Brevo / Sendinblue SAS khi bật email thật; mặc định chạy mô phỏng nội bộ không qua bên thứ ba)* | Bên xử lý gửi email giao dịch bảo mật | Địa chỉ email đăng ký và mã xác minh 6 chữ số có hạn 10 phút | Gửi mã xác minh khi chính bạn chọn *"Quên mã PIN?"* | Nội bộ máy chủ (hoặc Liên minh Châu Âu / Pháp nếu bật Brevo) |
+| Dịch vụ gửi email xác minh đặt lại PIN *(Brevo / Sendinblue SAS khi bật email thật; mặc định chạy mô phỏng nội bộ không qua bên thứ ba)* | Bên xử lý gửi email giao dịch bảo mật | Địa chỉ email đăng ký và mã xác minh 6 chữ số có hạn 10 phút | Gửi mã xác minh khi chính bạn chọn *"Quên mã PIN?"*, *"Quên mật khẩu?"* hoặc đổi email; gửi thư báo khi mật khẩu/email/tài khoản thay đổi | Nội bộ máy chủ (hoặc Liên minh Châu Âu / Pháp nếu bật Brevo) |
 
 Ngoài các đơn vị trên, chúng tôi chỉ cung cấp dữ liệu khi:
 - Có yêu cầu hợp pháp bằng văn bản của cơ quan nhà nước có thẩm quyền theo quy định pháp luật Việt Nam; hoặc
@@ -104,8 +104,8 @@ Các biện pháp bảo vệ được áp dụng khi chuyển dữ liệu ra nư
 - **Khi bạn xóa một giao dịch trong ứng dụng:** Giao dịch được đánh dấu *xóa mềm* (`deleted_at`) để hỗ trợ khôi phục khi bấm nhầm và giữ toàn vẹn đối soát số dư, không còn hiển thị trong danh sách hay báo cáo.
 - **Khi bạn xóa một ảnh đính kèm:** Tệp ảnh trên kho lưu trữ và bản ghi đính kèm tương ứng được xóa vĩnh viễn ngay khi thao tác hoàn tất.
 - **Khi bạn đăng xuất trên thiết bị:** Toàn bộ mã phiên và bộ nhớ đệm mã hóa trên thiết bị được xóa sạch.
-- **Dữ liệu kỹ thuật ngắn hạn:** Mã xác minh đặt lại PIN hết hạn sau 10 phút; địa chỉ IP chống dò mật khẩu trong RAM tự giải phóng sau 15–60 phút.
-- **Khi chấm dứt và xóa tài khoản:** Khi bạn gửi yêu cầu xóa tài khoản hợp lệ, chúng tôi sẽ xóa tài khoản cùng toàn bộ dữ liệu giao dịch, ví, ngân sách, cảnh báo và tệp ảnh đính kèm trên hệ thống vận hành chính trong thời hạn nêu tại Mục 11. Các bản sao lưu tự động của hạ tầng cơ sở dữ liệu (nếu có) sẽ tự động bị ghi đè theo chu kỳ lưu bản sao lưu kỹ thuật của nhà cung cấp hạ tầng, trừ trường hợp pháp luật yêu cầu lưu giữ lâu hơn để giải quyết tranh chấp hoặc nghĩa vụ pháp lý.
+- **Dữ liệu kỹ thuật ngắn hạn:** Mã xác minh qua email (đặt lại PIN, đặt lại mật khẩu, đổi email) chỉ lưu bản băm và hết hạn sau 10 phút; địa chỉ IP chống dò mật khẩu trong RAM tự giải phóng sau 15–60 phút.
+- **Khi chấm dứt và xóa tài khoản:** Khi bạn tự xóa tài khoản trong ứng dụng (*Cài đặt → Quyền riêng tư và dữ liệu → Xóa tài khoản*, cần nhập lại mật khẩu), hệ thống **xóa ngay lập tức** tài khoản cùng toàn bộ dữ liệu giao dịch, ví, ngân sách, cảnh báo, bằng chứng đồng ý và tệp ảnh đính kèm trên hệ thống vận hành chính; thao tác này không hoàn tác được. Nếu bạn gửi yêu cầu xóa qua email, chúng tôi thực hiện trong thời hạn nêu tại Mục 11. Các bản sao lưu tự động của hạ tầng cơ sở dữ liệu (nếu có) sẽ tự động bị ghi đè theo chu kỳ lưu bản sao lưu kỹ thuật của nhà cung cấp hạ tầng, trừ trường hợp pháp luật yêu cầu lưu giữ lâu hơn để giải quyết tranh chấp hoặc nghĩa vụ pháp lý.
 
 ## 9. Biện pháp bảo vệ dữ liệu
 
@@ -136,12 +136,13 @@ Theo pháp luật bảo vệ dữ liệu cá nhân Việt Nam, bạn có các nh
 6. **Quyền tự bảo vệ** hoặc yêu cầu cơ quan, tổ chức có thẩm quyền thực hiện các phương thức bảo vệ quyền dân sự.
 
 ### Cách thực hiện quyền
-- **Ngay trong ứng dụng:** Vào **Cài đặt → Quyền riêng tư và dữ liệu** để xem thời điểm/phiên bản đồng ý, sửa họ tên, bật/tắt công tắc AI bên thứ ba và công tắc Thông báo đẩy, hoặc xóa từng ảnh/giao dịch/ví trong ứng dụng.
-- **Qua yêu cầu hỗ trợ:** Bấm nút **"Gửi yêu cầu qua email"** trong mục *Quyền riêng tư và dữ liệu* hoặc gửi email từ địa chỉ đã đăng ký tới {{CONTACT_EMAIL}} để yêu cầu cung cấp bản sao dữ liệu, xóa tài khoản kèm toàn bộ dữ liệu, hạn chế hoặc phản đối xử lý dữ liệu. Để bảo vệ bạn khỏi yêu cầu mạo danh, chúng tôi có thể xác minh bạn là chủ tài khoản trước khi thực hiện.
+- **Ngay trong ứng dụng:** Vào **Cài đặt → Quyền riêng tư và dữ liệu** để xem thời điểm/phiên bản đồng ý, bật/tắt công tắc AI bên thứ ba và công tắc Thông báo đẩy, sửa họ tên, đổi email (xác minh bằng mã gửi tới email mới), đổi số điện thoại, **tải bản sao dữ liệu** (tệp JSON gồm hồ sơ, cài đặt, ví, danh mục, giao dịch, ngân sách, cảnh báo, gợi ý AI và lịch sử đồng ý) hoặc **xóa tài khoản kèm toàn bộ dữ liệu**; bạn cũng có thể xóa từng ảnh/giao dịch/ví. Các thao tác nhạy cảm yêu cầu nhập lại mật khẩu.
+- **Qua yêu cầu hỗ trợ:** Gửi email từ địa chỉ đã đăng ký tới {{CONTACT_EMAIL}} để yêu cầu hạn chế hoặc phản đối xử lý dữ liệu, hoặc khi bạn không tự thực hiện được các quyền nêu trên trong ứng dụng (ví dụ mất quyền truy cập email đã đăng ký). Để bảo vệ bạn khỏi yêu cầu mạo danh, chúng tôi có thể xác minh bạn là chủ tài khoản trước khi thực hiện.
 
 ### Thời hạn giải quyết yêu cầu của bạn
 Sau khi nhận được yêu cầu đầy đủ và hợp lệ của bạn:
 - **Rút lại sự đồng ý, hạn chế xử lý hoặc phản đối xử lý dữ liệu:** Phản hồi tiếp nhận trong **02 ngày làm việc** và hoàn tất thực hiện trong **15 ngày** (hoặc **20 ngày** nếu cần phối hợp với bên xử lý dữ liệu/bên thứ ba). Riêng thao tác tắt công tắc tùy chọn ngay trong ứng dụng có hiệu lực tức thì trên hệ thống.
+- **Tự tải bản sao dữ liệu hoặc tự xóa tài khoản trong ứng dụng:** Có hiệu lực ngay khi thao tác hoàn tất.
 - **Xem, chỉnh sửa hoặc yêu cầu cung cấp dữ liệu cá nhân:** Hoàn tất trong **10 ngày** (hoặc **15 ngày** nếu cần phối hợp với bên xử lý dữ liệu/bên thứ ba).
 - **Yêu cầu xóa dữ liệu cá nhân / xóa tài khoản:** Hoàn tất trong **20 ngày** (hoặc **30 ngày** nếu cần phối hợp với bên xử lý dữ liệu/bên thứ ba).
 - Trường hợp phức tạp hoặc cần thiết theo quy định pháp luật, thời hạn trên có thể được gia hạn tối đa **một lần** và chúng tôi sẽ thông báo rõ lý do gia hạn cho bạn trước khi hết hạn ban đầu.

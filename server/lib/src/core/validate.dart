@@ -68,8 +68,6 @@ class Fields {
     return (v as String).toLowerCase();
   }
 
-  String? optUuid(String k) => body[k] == null ? null : uuid(k);
-
   /// Số tiền (đồng). Ngoài khoảng cho phép thì báo rõ giới hạn, vd "Số tiền tối đa 10 tỷ đồng".
   int integer(String k, {int min = 0, int max = maxAmount, String? label}) {
     final v = body[k];

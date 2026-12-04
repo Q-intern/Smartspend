@@ -36,7 +36,8 @@ SmartSpend là công cụ phần mềm hỗ trợ bạn **tự ghi chép và the
 
 1. **Đăng nhập hai bước bắt buộc:** Để bảo vệ dữ liệu tài chính của bạn, mỗi lần đăng nhập mới đều yêu cầu bước 1 (email hoặc số điện thoại kèm mật khẩu) và **bước 2 bắt buộc là nhập đúng mã PIN 6 chữ số** gắn với tài khoản của bạn. Tính năng vân tay hoặc khuôn mặt trên thiết bị (nếu bạn bật) chỉ dùng để mở khóa nhanh sau khi bạn đã hoàn tất đăng nhập, không thay thế mã PIN ở bước đăng nhập.
 2. **Cơ chế chống dò mã PIN:** Nếu nhập sai mã PIN 5 lần liên tiếp, tài khoản sẽ tạm khóa nhập PIN trong 30 giây và tăng dần ở các lần sai tiếp theo (1 phút, 5 phút, 15 phút, 1 giờ). Nếu nhập sai đủ 10 lần liên tiếp, phiên đăng nhập sẽ bị hủy và bạn bắt buộc sử dụng chức năng **"Quên mã PIN?"** để xác minh mã gửi tới địa chỉ email đã đăng ký trước khi đặt mã PIN mới (mật khẩu một mình không thể đặt lại mã PIN).
-3. **Trách nhiệm bảo mật của bạn:** Bạn tự giữ bí mật mật khẩu, mã PIN và quyền truy cập hộp thư email đã đăng ký. Khi phát hiện hoặc nghi ngờ tài khoản, mật khẩu hay mã PIN bị lộ, hãy đổi mật khẩu/mã PIN ngay và thông báo cho chúng tôi qua {{CONTACT_EMAIL}}.
+3. **Quên hoặc đổi mật khẩu:** Nếu quên mật khẩu, bạn chọn **"Quên mật khẩu?"** ở màn hình đăng nhập để nhận mã xác minh 6 chữ số (hiệu lực 10 phút) qua địa chỉ email đã đăng ký rồi đặt mật khẩu mới; khi đó mọi thiết bị đang đăng nhập đều bị đăng xuất và lần đăng nhập tiếp theo vẫn yêu cầu mã PIN. Khi đang đăng nhập, bạn có thể đổi mật khẩu trong **Cài đặt** (cần mật khẩu hiện tại).
+4. **Trách nhiệm bảo mật của bạn:** Bạn tự giữ bí mật mật khẩu, mã PIN và quyền truy cập hộp thư email đã đăng ký. Khi phát hiện hoặc nghi ngờ tài khoản, mật khẩu hay mã PIN bị lộ, hãy đổi mật khẩu/mã PIN ngay và thông báo cho chúng tôi qua {{CONTACT_EMAIL}}.
 
 ## 5. Tính năng Trí tuệ nhân tạo (AI)
 
@@ -77,7 +78,7 @@ Mọi nguyên tắc về loại dữ liệu thu thập, mục đích xử lý, b
 
 ## 11. Tạm ngưng và chấm dứt sử dụng
 
-1. **Chấm dứt bởi bạn:** Bạn có quyền ngừng sử dụng ứng dụng bất cứ lúc nào và gửi yêu cầu xóa tài khoản cùng dữ liệu cá nhân qua mục *Cài đặt → Quyền riêng tư và dữ liệu* hoặc qua email {{CONTACT_EMAIL}}.
+1. **Chấm dứt bởi bạn:** Bạn có quyền ngừng sử dụng ứng dụng bất cứ lúc nào và tự xóa tài khoản cùng toàn bộ dữ liệu cá nhân ngay trong mục *Cài đặt → Quyền riêng tư và dữ liệu → Xóa tài khoản* (có hiệu lực ngay, không hoàn tác được), hoặc gửi yêu cầu qua email {{CONTACT_EMAIL}}.
 2. **Tạm ngưng hoặc chấm dứt bởi chúng tôi:** Chúng tôi chỉ tạm ngưng hoặc chấm dứt quyền truy cập tài khoản khi có bằng chứng cụ thể cho thấy tài khoản vi phạm các hành vi bị cấm tại Mục 6, chưa đủ độ tuổi tại Mục 2, hoặc theo yêu cầu bắt buộc bằng văn bản của cơ quan nhà nước có thẩm quyền. Trừ trường hợp khẩn cấp phải ngăn chặn ngay cuộc tấn công an ninh mạng hoặc hành vi vi phạm pháp luật nghiêm trọng, chúng tôi sẽ **thông báo rõ lý do cho bạn qua email đã đăng ký và dành thời hạn tối thiểu 07 ngày để bạn phản hồi, giải trình hoặc khắc phục** trước khi chấm dứt.
 3. **Xử lý dữ liệu sau khi chấm dứt:** Khi tài khoản chấm dứt theo yêu cầu của bạn hoặc sau khi hết thời hạn giải trình mà bạn yêu cầu nhận lại/xóa dữ liệu, dữ liệu cá nhân của bạn được cung cấp và xóa theo quy trình và thời hạn tại Mục 8 và Mục 11 của *Chính sách chia sẻ và bảo vệ dữ liệu cá nhân*.
 

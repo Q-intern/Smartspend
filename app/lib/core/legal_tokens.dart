@@ -8,7 +8,7 @@ class LegalTokens {
   LegalTokens._();
 
   // --- Phiên bản & tham số hiệu lực ---
-  static const String legalVersion = '2026-11-30';
+  static const String legalVersion = '2026-12-05';
   static const String minConsentVersion = '2026-11-30';
   static const String appVersion = '1.0.0+1';
   static const int minAge = 16;
@@ -42,9 +42,6 @@ class LegalTokens {
       _orToken(rawContactPhone, 'Số điện thoại liên hệ');
   static String get dpoContact =>
       _orToken(rawDpoContact, 'Đầu mối/nhân sự phụ trách bảo vệ dữ liệu cá nhân');
-
-  static bool get hasRealContactEmail =>
-      rawContactEmail.trim().isNotEmpty && rawContactEmail.contains('@');
 
   static const String termsAssetPath = 'assets/legal/terms.vi.md';
   static const String privacyAssetPath = 'assets/legal/privacy.vi.md';

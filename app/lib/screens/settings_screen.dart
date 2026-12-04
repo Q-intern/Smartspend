@@ -6,6 +6,7 @@ import '../core/theme.dart';
 import '../state/app_data.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
+import 'account_screens.dart';
 import 'category_screens.dart';
 import 'auth_screens.dart';
 import 'legal_screens.dart';
@@ -64,6 +65,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 32), children: [
         Card(
           child: ListTile(
+            key: const ValueKey('settings_account_card'),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountScreen())),
+            trailing: const Icon(Icons.chevron_right),
             leading: CircleAvatar(child: Text(((d.me?['full_name'] as String?) ?? '?').trim().characters.first.toUpperCase())),
             title: Text(d.me?['full_name'] ?? ''),
             subtitle: Text([
@@ -101,6 +105,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       }
                       _refreshLock();
                     },
+            ),
+            ListTile(
+              key: const ValueKey('settings_change_password'),
+              leading: const Icon(Icons.password),
+              title: const Text('Đổi mật khẩu'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => openChangePassword(context),
             ),
             ListTile(
               leading: const Icon(Icons.pin_outlined),
@@ -189,7 +200,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               key: const ValueKey('settings_privacy_data_tile'),
               leading: const Icon(Icons.shield_outlined),
               title: const Text('Quyền riêng tư và dữ liệu'),
-              subtitle: const Text('Trạng thái đồng ý, công tắc AI/thông báo đẩy, xuất hoặc xóa dữ liệu'),
+              subtitle: const Text('Trạng thái đồng ý, công tắc AI/thông báo đẩy, tải bản sao hoặc xóa tài khoản'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivacyAndDataScreen())),
             ),

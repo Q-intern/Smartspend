@@ -149,6 +149,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
   }
 
   void _go(int i) {
+    if (_tab == 1 && i != 1) txSelectionBridge.clearIfSelecting();
     _scrollAccum = 0;
     _setChromeVisible(true);
     setState(() {
@@ -190,7 +191,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
     return PopScope(
       canPop: _tab == 0,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _tab != 0) _go(0);
+        if (didPop) return;
+        // Đang chọn nhiều giao dịch: Back chỉ bỏ chọn, chưa rời tab.
+        if (_tab == 1 && txSelectionBridge.clearIfSelecting()) return;
+        if (_tab != 0) _go(0);
       },
       child: Scaffold(
         body: Stack(

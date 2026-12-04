@@ -575,6 +575,89 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     await vault.setPin(newPin);
   }
 
+  /// Quên mật khẩu bước 1: gửi mã 6 số tới email đăng ký của tài khoản (nhập email hoặc số điện thoại).
+  /// Trả về vé đặt lại mật khẩu (10 phút) và chế độ gửi của server ('email' hoặc 'simulated').
+  /// Phản hồi giống nhau dù tài khoản có tồn tại hay không.
+  Future<({String ticket, String delivery})> requestPasswordReset(String identifier) async {
+    final res = await api.postWithBearer('/auth/password/forgot/request', {'identifier': identifier.trim()}, null);
+    final m = res as Map;
+    return (ticket: m['reset_ticket'] as String, delivery: (m['delivery'] as String?) ?? 'email');
+  }
+
+  /// Quên mật khẩu bước 2: mã xác minh + mật khẩu mới. Server hủy mọi phiên; người dùng đăng nhập lại.
+  Future<void> confirmPasswordReset({
+    required String resetTicket,
+    required String code,
+    required String newPassword,
+  }) async {
+    await api.postWithBearer(
+      '/auth/password/forgot/confirm',
+      {'code': code.trim(), 'new_password': newPassword},
+      resetTicket,
+    );
+  }
+
+  /// Đổi mật khẩu khi đang đăng nhập: giữ phiên trên máy này, phiên ở máy khác bị đăng xuất.
+  /// Trả về số phiên khác đã bị hủy.
+  Future<int> changePassword({required String currentPassword, required String newPassword}) async {
+    final rt = await tokens.readRefresh();
+    final res = await api.post('/auth/password/change', {
+      'current_password': currentPassword,
+      'new_password': newPassword,
+      if (rt != null) 'refresh_token': rt,
+    });
+    return ((res as Map)['other_sessions_revoked'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Đổi email bước 1: xác nhận mật khẩu, server gửi mã tới email mới.
+  /// Trả về email mới đã che bớt và cách gửi ('email' hoặc 'simulated').
+  Future<({String masked, String delivery})> requestEmailChange({required String newEmail, required String password}) async {
+    final res = await api.post('/account/email/request', {'new_email': newEmail.trim(), 'password': password});
+    final m = res as Map;
+    return (masked: m['masked_email'] as String, delivery: (m['delivery'] as String?) ?? 'email');
+  }
+
+  /// Đổi email bước 2: nhập mã nhận ở email mới. Trả về hồ sơ đã cập nhật.
+  Future<Map<String, dynamic>> confirmEmailChange(String code) async {
+    final res = await api.post('/account/email/confirm', {'code': code.trim()});
+    final me = Map<String, dynamic>.from(res as Map);
+    currentUser = {...?currentUser, 'email': me['email']};
+    return me;
+  }
+
+  /// Đổi số điện thoại (xác nhận bằng mật khẩu). Trả về hồ sơ đã cập nhật.
+  Future<Map<String, dynamic>> changePhone({required String phone, required String password}) async {
+    final res = await api.patch('/account/phone', {'phone': phone.trim(), 'password': password});
+    final me = Map<String, dynamic>.from(res as Map);
+    currentUser = {...?currentUser, 'phone': me['phone']};
+    return me;
+  }
+
+  /// Tải bản sao toàn bộ dữ liệu của tài khoản (JSON, mã hóa UTF-8).
+  Future<Uint8List> exportMyData() => api.getBytes('/account/export');
+
+  /// Xóa tài khoản và toàn bộ dữ liệu trên máy chủ (cần mật khẩu), rồi xóa sạch dữ liệu trên máy này.
+  Future<void> deleteAccount(String password) async {
+    await api.post('/account/delete', {'password': password});
+    // Tài khoản đã bị xóa trên máy chủ: dọn từng phần trên máy, một bước lỗi không được chặn việc đăng xuất.
+    for (final step in <Future<void> Function()>[push.unregister, tokens.clear, cache.wipe, vault.wipe]) {
+      try {
+        await step();
+      } catch (_) {}
+    }
+    _pendingTicket = null;
+    pendingExpiresAt = null;
+    currentUser = null;
+    pinLockedSeconds = 0;
+    pinResetRequired = false;
+    remainingUntilReset = null;
+    _forcePinOnLocked = false;
+    message = 'Tài khoản và toàn bộ dữ liệu của bạn đã được xóa.';
+    pendingLink = null;
+    status = SessionStatus.loggedOut;
+    notifyListeners();
+  }
+
   /// Sinh trắc học CHỈ dùng để mở khóa khi phiên đã đăng nhập ([SessionStatus.locked]),
   /// TUYỆT ĐỐI KHÔNG dùng ở bước đăng nhập [SessionStatus.awaitingPin] (B6) hoặc khi mất cờ phiên.
   Future<bool> unlockWithBiometric() async {

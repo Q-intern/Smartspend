@@ -16,5 +16,4 @@ class AppConfig {
 
   /// Quay lại app sau hơn 60 giây ở nền thì yêu cầu xác thực lại (2.1).
   static const lockAfter = Duration(seconds: 60);
-  static const maxPinAttempts = 5;
 }

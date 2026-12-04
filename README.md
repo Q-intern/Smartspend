@@ -84,22 +84,23 @@ Nếu Gradle báo lỗi "different roots" (code ở ổ D, Flutter ở ổ C): `
 ## 2. Kiểm thử
 
 ```bash
-# Server: chạy server trước, sau đó chạy lệnh dưới.
-# - test/api_test.dart: 28 ca kiểm thử API (12 nhóm), gồm cả các ca bảo mật như IDOR, khóa đăng nhập,
-#   refresh token bị dùng lại, tệp giả dạng ảnh, EXIF.
+# Server: chạy server trước, sau đó chạy lệnh dưới (51 test).
+# - test/api_test.dart: 39 ca kiểm thử API, gồm các ca bảo mật như IDOR, khóa đăng nhập, refresh token bị dùng lại,
+#   tệp giả dạng ảnh, EXIF; PIN và khóa lũy tiến, quên PIN qua email mô phỏng, đồng ý chỉ-thêm, ví đa tiền tệ và chuyển tiền;
+#   quên/đổi mật khẩu, đổi email/SĐT, tải bản sao dữ liệu và xóa tài khoản.
+# - test/pin_policy_test.dart: bảng thời gian khóa PIN lũy tiến, định dạng PIN, che email (không cần server).
 # - test/client_ip_test.dart: cách lấy IP thật khi chạy sau Cloudflare/Render (không cần server).
 # - test/alert_phrase_test.dart: kiểm tra câu cảnh báo do AI viết (không có số tiền, đúng tên, đúng ngày).
 cd server
 dart test
 
-# App: kiểm thử đơn vị và giao diện (định dạng tiền và số rút gọn, khóa PIN và mã hóa, xử lý ảnh, bàn phím PIN,
-# giới hạn độ dài ô nhập, thông báo "Hoàn tác" tự tắt, tải thêm ở màn Cảnh báo, cảnh báo chi vượt số dư
-# khi thêm/sửa, nội dung khi chạm cột biểu đồ, kéo để làm mới tải lại thẻ báo cáo)
+# App: 45 test đơn vị và giao diện (định dạng tiền, khóa PIN và mã hóa, xử lý ảnh, bàn phím PIN, đăng ký và đồng ý,
+# luồng PIN, tab Tổng quan, ví và chuyển tiền, quên mật khẩu, đổi mật khẩu/email/SĐT, xóa tài khoản...)
 cd app
 flutter test
 ```
 
-Lưu ý: khi chạy `dart test`, nên đặt `REGISTER_PER_IP_PER_HOUR=1000` và `LOGIN_PER_IP_PER_15MIN=1000` trong `.env` rồi khởi động lại server, vì bộ test đăng ký và đăng nhập rất nhiều lần từ cùng một máy. Nếu để mặc định, chạy lại `dart test` trong vòng 15 phút sẽ có ca đăng nhập báo lỗi 429 (bị giới hạn), dù code không sai.
+Lưu ý: khi chạy `dart test`, nên đặt `REGISTER_PER_IP_PER_HOUR=1000`, `LOGIN_PER_IP_PER_15MIN=1000` và `REQUESTS_PER_MINUTE=1000` trong `.env` rồi khởi động lại server, vì bộ test đăng ký và đăng nhập rất nhiều lần từ cùng một máy. Nếu để mặc định, chạy lại `dart test` trong vòng 15 phút sẽ có ca đăng nhập báo lỗi 429 (bị giới hạn), dù code không sai.
 
 ---
 

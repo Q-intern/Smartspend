@@ -22,7 +22,6 @@ class LegalConfig {
   static String get contactEmail => LegalTokens.contactEmail;
   static String get contactPhone => LegalTokens.contactPhone;
   static String get dpoContact => LegalTokens.dpoContact;
-  static bool get hasRealContactEmail => LegalTokens.hasRealContactEmail;
 
   static const String termsAssetPath = LegalTokens.termsAssetPath;
   static const String privacyAssetPath = LegalTokens.privacyAssetPath;

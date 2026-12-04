@@ -68,6 +68,8 @@ class AppData extends ChangeNotifier {
   void toggleHide() {
     hideAmounts = !hideAmounts;
     notifyListeners();
+    // Lưu vào bộ nhớ đệm mã hóa của phiên để mở lại app vẫn giữ (đăng xuất thì bị xóa cùng dữ liệu đệm).
+    cache.putJson('hide_amounts', hideAmounts).catchError((_) {});
   }
 
   void applyLocalSetting(String key, Object? value) {
@@ -88,6 +90,10 @@ class AppData extends ChangeNotifier {
 
   Future<void> loadAll() async {
     loading = true;
+    try {
+      final h = await cache.getJson('hide_amounts');
+      if (h is bool) hideAmounts = h;
+    } catch (_) {}
     notifyListeners();
     try {
       final r = await Future.wait([
@@ -350,13 +356,6 @@ class AppData extends ChangeNotifier {
     }
     await cache.putJson('pending_index', idx);
     return left;
-  }
-
-  Future<void> discardPending(String key) async {
-    final idx = ((await cache.getJson('pending_index')) as List?)?.cast<String>() ?? [];
-    idx.remove(key);
-    await cache.remove(key);
-    await cache.putJson('pending_index', idx);
   }
 }
 

@@ -439,6 +439,40 @@ END $$;
 CREATE TRIGGER trg_user_consents_no_update BEFORE UPDATE ON user_consents
   FOR EACH ROW EXECUTE FUNCTION forbid_consent_mutation();
 
+CREATE OR REPLACE FUNCTION forbid_consent_delete() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  -- pg_trigger_depth() = 1: lệnh DELETE gọi thẳng vào bảng -> chặn.
+  -- Lớn hơn 1: xóa dây chuyền khi xóa tài khoản (ON DELETE CASCADE từ users) -> cho phép.
+  IF pg_trigger_depth() <= 1 THEN
+    RAISE EXCEPTION 'Bằng chứng đồng ý chỉ bị xóa cùng tài khoản';
+  END IF;
+  RETURN OLD;
+END $$;
+
+CREATE TRIGGER trg_user_consents_no_delete BEFORE DELETE ON user_consents
+  FOR EACH ROW EXECUTE FUNCTION forbid_consent_delete();
+
+-- ---------------------------------------------------------------------
+-- 18. verification_codes: mã xác minh email cho Quên mật khẩu và Đổi email (chỉ lưu băm có muối)
+-- ---------------------------------------------------------------------
+CREATE TABLE verification_codes (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id       UUID         NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose       VARCHAR(20)  NOT NULL,                 -- password_reset | email_change
+  target_email  VARCHAR(255) NOT NULL,                 -- địa chỉ nhận mã (email mới khi đổi email)
+  salt          VARCHAR(64)  NOT NULL,
+  code_hash     VARCHAR(128) NOT NULL,                 -- SHA-256(salt:mã), không lưu mã gốc
+  attempts      SMALLINT     NOT NULL DEFAULT 0,       -- số lần nhập sai, tối đa 5
+  expires_at    TIMESTAMPTZ  NOT NULL,                 -- 10 phút sau khi tạo
+  verified_at   TIMESTAMPTZ,
+  used_at       TIMESTAMPTZ,                           -- đã dùng hoặc bị vô hiệu (có mã mới, sai 5 lần)
+  created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  CONSTRAINT chk_vc_purpose  CHECK (purpose IN ('password_reset', 'email_change')),
+  CONSTRAINT chk_vc_attempts CHECK (attempts >= 0)
+);
+CREATE INDEX ix_vc_user ON verification_codes (user_id, purpose, created_at DESC);
+
 -- ---------------------------------------------------------------------
 -- Dữ liệu khởi tạo khi đăng ký (UC01): bộ danh mục mặc định + ví "Tiền mặt"
 -- ---------------------------------------------------------------------

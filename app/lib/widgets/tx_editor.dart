@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../core/currencies.dart';
 import '../core/format.dart';
+import '../core/images.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../screens/camera_screen.dart';
@@ -240,9 +241,9 @@ class _TxEditorState extends State<TxEditor> {
       ),
       if (widget.images != null) ...[
         Row(children: [
-          Text('Ảnh (${widget.images!.length}/3)', style: TextStyle(color: context.muted, fontSize: 13)),
+          Text('Ảnh (${widget.images!.length}/$maxImagesPerTx)', style: TextStyle(color: context.muted, fontSize: 13)),
           const Spacer(),
-          if (widget.images!.length < 3)
+          if (widget.images!.length < maxImagesPerTx)
             TextButton.icon(onPressed: _addPhoto, icon: const Icon(Icons.add_a_photo_outlined), label: const Text('Thêm ảnh')),
         ]),
         if (widget.images!.isNotEmpty)

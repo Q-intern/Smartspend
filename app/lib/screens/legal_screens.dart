@@ -11,6 +11,7 @@ import '../core/theme.dart';
 import '../state/app_data.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
+import 'account_screens.dart';
 
 enum LegalDocKind {
   terms('Điều khoản sử dụng'),
@@ -45,9 +46,11 @@ class BeforeConsentCard extends StatelessWidget {
         Row(children: [
           Icon(Icons.verified_user_outlined, size: 18, color: cs.primary),
           const SizedBox(width: 8),
-          Text(
-            'Trước khi bạn đồng ý',
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          Expanded(
+            child: Text(
+              'Trước khi bạn đồng ý',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
           ),
         ]),
         const SizedBox(height: 8),
@@ -55,7 +58,7 @@ class BeforeConsentCard extends StatelessWidget {
           '• Chúng tôi lưu họ tên, email, số điện thoại và dữ liệu thu chi, ví, ngân sách bạn tự nhập để cung cấp ứng dụng.\n'
           '• Dữ liệu giao dịch tài chính cá nhân có thể là dữ liệu cá nhân nhạy cảm và được bảo vệ ở mức cao hơn (mật khẩu, mã PIN chỉ lưu dạng băm).\n'
           '• Dữ liệu được xử lý trên hạ tầng đám mây đặt ngoài Việt Nam (Render và Supabase tại Singapore/Hoa Kỳ); AI bên thứ ba (Google Gemini) và thông báo đẩy (Firebase) mặc định tắt cho tới khi bạn đồng ý riêng.\n'
-          '• Chúng tôi không bán dữ liệu của bạn. Bạn có thể xem, sửa, yêu cầu xóa dữ liệu và rút lại đồng ý bất cứ lúc nào ở Cài đặt hoặc qua ${LegalConfig.contactEmail}.',
+          '• Chúng tôi không bán dữ liệu của bạn. Bạn có thể xem, sửa, tải bản sao, xóa tài khoản và rút lại đồng ý bất cứ lúc nào ở Cài đặt, hoặc liên hệ ${LegalConfig.contactEmail}.',
           baseStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 13.5, height: 1.45),
         ),
       ]),
@@ -668,28 +671,45 @@ class _ConsentGateScreenState extends State<ConsentGateScreen> {
 
   Future<void> _decline() async {
     final s = context.read<Session>();
-    final shouldLogout = await showDialog<bool>(
+    final choice = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Không đồng ý và đăng xuất?'),
-        content: Text(
+        content: const Text(
           'Nếu chưa đồng ý với Điều khoản sử dụng và Chính sách chia sẻ và bảo vệ dữ liệu cá nhân hiện hành, '
           'ứng dụng sẽ đăng xuất phiên hiện tại.\n\n'
-          'Nếu bạn muốn yêu cầu cung cấp bản sao dữ liệu hoặc xóa tài khoản và toàn bộ dữ liệu cá nhân, '
-          'vui lòng gửi yêu cầu tới: ${LegalConfig.contactEmail}',
+          'Bạn vẫn có thể tải bản sao dữ liệu hoặc xóa tài khoản và toàn bộ dữ liệu cá nhân ngay bây giờ.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Quay lại xem')),
+          TextButton(
+            key: const ValueKey('gate_export_btn'),
+            onPressed: () => Navigator.pop(c, 'export'),
+            child: const Text('Tải bản sao'),
+          ),
+          TextButton(
+            key: const ValueKey('gate_delete_btn'),
+            style: TextButton.styleFrom(foregroundColor: context.expenseColor),
+            onPressed: () => Navigator.pop(c, 'delete'),
+            child: const Text('Xóa tài khoản'),
+          ),
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Quay lại xem')),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: context.expenseColor),
-            onPressed: () => Navigator.pop(c, true),
+            onPressed: () => Navigator.pop(c, 'logout'),
             child: const Text('Đăng xuất'),
           ),
         ],
       ),
     );
-    if (shouldLogout == true) {
-      await s.logout(message: 'Bạn đã từ chối cập nhật điều khoản. Liên hệ ${LegalConfig.contactEmail} nếu cần xóa dữ liệu.');
+    if (!mounted) return;
+    switch (choice) {
+      case 'export':
+        await exportMyDataFlow(context);
+      case 'delete':
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => const DeleteAccountScreen()));
+      case 'logout':
+        await s.logout(
+            message: 'Bạn đã từ chối cập nhật điều khoản. Đăng nhập lại nếu muốn đồng ý, tải bản sao hoặc xóa tài khoản.');
     }
   }
 
@@ -884,8 +904,8 @@ Future<bool> ensureThirdPartyAiConsent(BuildContext context) async {
 /// Màn hình Cài đặt → "Quyền riêng tư và dữ liệu" (A4-f):
 /// - Hiển thị phiên bản & thời điểm đã đồng ý + liên kết 2 văn bản.
 /// - Công tắc độc lập cho các mục đích tùy chọn (AI bên thứ ba & Thông báo đẩy qua Firebase).
-/// - Xem/chỉnh sửa họ tên hồ sơ.
-/// - Gửi yêu cầu cung cấp dữ liệu / xóa tài khoản qua email hỗ trợ (mở mailto hoặc sao chép sẵn).
+/// - Xem/chỉnh sửa hồ sơ: họ tên, email (xác minh email mới), số điện thoại.
+/// - Tự tải bản sao dữ liệu (tệp JSON) và tự xóa tài khoản ngay trong ứng dụng.
 class PrivacyAndDataScreen extends StatefulWidget {
   const PrivacyAndDataScreen({super.key});
 
@@ -894,7 +914,6 @@ class PrivacyAndDataScreen extends StatefulWidget {
 }
 
 class _PrivacyAndDataScreenState extends State<PrivacyAndDataScreen> {
-  static const _nativeChannel = MethodChannel('vn.smartspend/notify');
   bool _busyAi = false;
   bool _busyPush = false;
 
@@ -986,78 +1005,6 @@ class _PrivacyAndDataScreenState extends State<PrivacyAndDataScreen> {
     } catch (e) {
       if (mounted) showError(context, e);
     }
-  }
-
-  Future<void> _sendDataRequestEmail({required bool isDeleteAccount}) async {
-    final d = context.read<AppData>();
-    final userEmail = (d.me?['email'] as String?) ?? '';
-    final targetEmail = LegalConfig.hasRealContactEmail ? LegalConfig.rawContactEmail.trim() : '';
-    final subject = isDeleteAccount
-        ? '[SmartSpend] Yêu cầu xóa tài khoản và dữ liệu cá nhân'
-        : '[SmartSpend] Yêu cầu cung cấp bản sao dữ liệu cá nhân';
-    final body = [
-      'Kính gửi Bộ phận Bảo vệ dữ liệu cá nhân SmartSpend,',
-      '',
-      isDeleteAccount
-          ? 'Tôi gửi email này để yêu cầu XÓA TÀI KHOẢN và toàn bộ dữ liệu cá nhân gắn với tài khoản của tôi trên hệ thống SmartSpend.'
-          : 'Tôi gửi email này để yêu cầu CUNG CẤP BẢN SAO dữ liệu cá nhân gắn với tài khoản của tôi trên hệ thống SmartSpend.',
-      'Email tài khoản đăng ký: $userEmail',
-      'Họ tên trên tài khoản: ${d.me?['full_name'] ?? ''}',
-      '',
-      'Trân trọng.',
-    ].join('\n');
-
-    var launched = false;
-    if (targetEmail.isNotEmpty && !kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      final mailtoUri = Uri(
-        scheme: 'mailto',
-        path: targetEmail,
-        queryParameters: {'subject': subject, 'body': body},
-      ).toString();
-      try {
-        launched = (await _nativeChannel.invokeMethod<bool>('openMailto', {'uri': mailtoUri})) == true;
-      } catch (_) {
-        launched = false;
-      }
-    }
-    if (launched || !mounted) return;
-
-    await Clipboard.setData(ClipboardData(
-      text: 'Tới: ${LegalConfig.contactEmail}\nTiêu đề: $subject\n\n$body',
-    ));
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(isDeleteAccount ? 'Yêu cầu xóa tài khoản qua email' : 'Yêu cầu xuất dữ liệu qua email'),
-        content: SingleChildScrollView(
-          child: SelectionArea(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Đã sao chép sẵn nội dung yêu cầu vào bộ nhớ tạm. Vui lòng gửi từ hộp thư email đã đăng ký tới:',
-                  style: TextStyle(fontSize: 14),
-                ),
-                const SizedBox(height: 8),
-                _RichTokenText(
-                  LegalConfig.contactEmail,
-                  baseStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                ),
-                const SizedBox(height: 12),
-                Text('Tiêu đề: $subject', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
-                const SizedBox(height: 6),
-                Text(body, style: const TextStyle(fontSize: 13.5)),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Đã hiểu')),
-        ],
-      ),
-    );
   }
 
   @override
@@ -1155,33 +1102,47 @@ class _PrivacyAndDataScreenState extends State<PrivacyAndDataScreen> {
                   child: const Text('Sửa tên'),
                 ),
               ),
+              const Divider(height: 1),
+              ListTile(
+                key: const ValueKey('privacy_manage_account'),
+                leading: const Icon(Icons.manage_accounts_outlined),
+                title: const Text('Đổi email, số điện thoại, mật khẩu'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountScreen())),
+              ),
             ]),
           ),
-          const SectionTitle('Yêu cầu cung cấp hoặc xóa dữ liệu'),
+          const SectionTitle('Tải bản sao hoặc xóa dữ liệu'),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text(
-                  'Bạn có quyền yêu cầu cung cấp bản sao dữ liệu cá nhân (giải quyết trong 10–15 ngày) '
-                  'hoặc yêu cầu xóa tài khoản kèm toàn bộ dữ liệu trên máy chủ (giải quyết trong 20–30 ngày) '
-                  'bằng cách gửi yêu cầu tới đầu mối bảo vệ dữ liệu cá nhân:',
+                  'Bạn có thể tự tải bản sao toàn bộ dữ liệu (tệp JSON) hoặc xóa tài khoản kèm toàn bộ dữ liệu trên '
+                  'máy chủ ngay trong ứng dụng, có hiệu lực tức thì. Yêu cầu hạn chế hoặc phản đối xử lý dữ liệu '
+                  'vui lòng gửi tới đầu mối bảo vệ dữ liệu cá nhân:',
                   style: TextStyle(color: context.muted, fontSize: 13.5, height: 1.45),
+                ),
+                const SizedBox(height: 6),
+                _RichTokenText(
+                  LegalConfig.contactEmail,
+                  baseStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
-                  key: const ValueKey('request_export_email_btn'),
+                  key: const ValueKey('privacy_export_btn'),
                   icon: const Icon(Icons.download_outlined),
-                  label: const Text('Gửi yêu cầu cung cấp dữ liệu qua email'),
-                  onPressed: () => _sendDataRequestEmail(isDeleteAccount: false),
+                  label: const Text('Tải bản sao dữ liệu'),
+                  onPressed: () => exportMyDataFlow(context),
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
-                  key: const ValueKey('request_delete_email_btn'),
+                  key: const ValueKey('privacy_delete_account_btn'),
                   style: OutlinedButton.styleFrom(foregroundColor: context.expenseColor),
                   icon: const Icon(Icons.delete_forever_outlined),
-                  label: const Text('Gửi yêu cầu xóa tài khoản qua email'),
-                  onPressed: () => _sendDataRequestEmail(isDeleteAccount: true),
+                  label: const Text('Xóa tài khoản'),
+                  onPressed: () =>
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => const DeleteAccountScreen())),
                 ),
               ]),
             ),

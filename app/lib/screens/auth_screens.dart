@@ -7,9 +7,8 @@ import '../core/legal_config.dart';
 import '../core/theme.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
+import 'account_screens.dart';
 import 'legal_screens.dart';
-
-const kCurrentTermsVersion = LegalConfig.legalVersion;
 
 final _emailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 final _vnPhoneRe = RegExp(r'^(?:0|\+84)([35789]\d{8})$');
@@ -120,6 +119,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _pw = TextEditingController();
   bool _show = false;
   String? _error;
+  String? _notice;
 
   @override
   void dispose() {
@@ -130,7 +130,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
-    setState(() => _error = null);
+    setState(() {
+      _error = null;
+      _notice = null;
+    });
     try {
       final raw = _identifier.text.trim();
       final normalized = raw.contains('@') ? raw.toLowerCase() : (normalizeVnPhone(raw) ?? raw);
@@ -148,7 +151,8 @@ class _LoginScreenState extends State<LoginScreen> {
       title: 'Đăng nhập',
       subtitle: 'Chào mừng bạn quay lại.',
       children: [
-        if (msg != null && _error == null) _Banner(msg),
+        if (_notice != null && _error == null) _Banner(_notice!)
+        else if (msg != null && _error == null) _Banner(msg),
         if (_error != null) _Banner(_error!, error: true),
         Form(
           key: _form,
@@ -191,7 +195,27 @@ class _LoginScreenState extends State<LoginScreen> {
             ]),
           ),
         ),
-        const SizedBox(height: 20),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            key: const ValueKey('login_forgot_password'),
+            onPressed: () async {
+              final id = await Navigator.push<String>(
+                context,
+                MaterialPageRoute(builder: (_) => ForgotPasswordScreen(initialIdentifier: _identifier.text.trim())),
+              );
+              if (id == null || !mounted) return;
+              setState(() {
+                _identifier.text = id;
+                _pw.clear();
+                _error = null;
+                _notice = 'Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu mới (vẫn cần mã PIN).';
+              });
+            },
+            child: const Text('Quên mật khẩu?'),
+          ),
+        ),
+        const SizedBox(height: 8),
         BusyButton(label: 'Đăng nhập', onPressed: _submit),
         const SizedBox(height: 12),
         TextButton(

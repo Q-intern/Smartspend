@@ -8,6 +8,7 @@ import '../core/api_client.dart';
 import '../core/theme.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
+import 'account_screens.dart';
 
 /// Bàn phím PIN 6 số: ẩn hoàn toàn ký tự (chỉ hiện chấm tròn), không dùng TextField nên không bao giờ lộ gợi ý/autofill (B4).
 class PinPad extends StatelessWidget {
@@ -802,6 +803,23 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
       ),
       const SizedBox(height: 18),
       BusyButton(label: 'Gửi mã xác minh tới email', onPressed: _busy ? null : _sendCode),
+      const SizedBox(height: 8),
+      TextButton(
+        onPressed: () async {
+          final id = await Navigator.push<String>(
+            context,
+            MaterialPageRoute(builder: (_) => ForgotPasswordScreen(initialIdentifier: _idCtrl.text.trim())),
+          );
+          if (id == null || !mounted || !context.mounted) return;
+          setState(() {
+            _idCtrl.text = id;
+            _pwCtrl.clear();
+            _error = null;
+          });
+          showInfo(context, 'Đã đặt lại mật khẩu. Nhập mật khẩu mới để nhận mã đặt lại PIN.');
+        },
+        child: const Text('Quên cả mật khẩu?'),
+      ),
     ]);
   }
 

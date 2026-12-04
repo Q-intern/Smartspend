@@ -87,6 +87,8 @@ Handler buildHandler(AppContext c) {
     '/api/v1/auth/pin/forgot/request',
     '/api/v1/auth/pin/forgot/verify',
     '/api/v1/auth/pin/forgot/confirm',
+    '/api/v1/auth/password/forgot/request',
+    '/api/v1/auth/password/forgot/confirm',
   };
 
   return const Pipeline()

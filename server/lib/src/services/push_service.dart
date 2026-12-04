@@ -68,7 +68,13 @@ class PushService {
       {required String title, required String body, Map<String, String> data = const {}}) async {
     final client = await _getClient();
     if (client == null) return 0;
-    final devices = await db.q('SELECT push_token FROM device_tokens WHERE user_id = @u', {'u': userId});
+    // Chỉ gửi khi người dùng đang đồng ý nhận thông báo đẩy (mục Quyền riêng tư). Mã thiết bị còn sót lại từ
+    // bản cũ hoặc từ trước khi rút lại đồng ý sẽ không nhận được thông báo.
+    final devices = await db.q(
+      'SELECT d.push_token FROM device_tokens d JOIN user_settings s ON s.user_id = d.user_id '
+      'WHERE d.user_id = @u AND s.push_notifications_enabled',
+      {'u': userId},
+    );
     var sent = 0;
     for (final d in devices) {
       final token = d['push_token'] as String;

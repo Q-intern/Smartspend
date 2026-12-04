@@ -47,7 +47,6 @@ class Vault {
   static bool authenticating = false;
 
   String? _userId;
-  String? get currentUserId => _userId;
 
   String _key(String base) => (_userId == null || _userId!.isEmpty) ? base : 'u:$_userId:$base';
 
@@ -133,18 +132,6 @@ class Vault {
     await _s.delete(key: _key(_kLockUntil));
   }
 
-  /// Mở khóa kho dữ liệu sau khi người dùng vừa xác thực mật khẩu thành công với máy chủ
-  /// (để vào thẳng app mà không bắt nhập lại PIN sau màn mật khẩu).
-  Future<void> unlockAfterPasswordAuth() async {
-    final stored = await _s.read(key: _key(_kKeystore));
-    if (stored != null) {
-      _dataKey = SecretKey(base64.decode(stored));
-      return;
-    }
-    // Bản ghi PIN cũ chưa có _kKeystore: cấp khóa phiên từ nguồn ngẫu nhiên an toàn cho bộ nhớ đệm tạm.
-    _dataKey ??= SecretKey(_random(32));
-  }
-
   /// Trả về true nếu đúng PIN của tài khoản hiện tại.
   Future<bool> unlockWithPin(String pin) async {
     final lockSec = await localLockRemainingSeconds();
@@ -204,11 +191,6 @@ class Vault {
   }
 
   Future<int> failedAttempts() async => int.tryParse(await _s.read(key: _key(_kFails)) ?? '') ?? 0;
-
-  Future<void> resetFailedAttempts() async {
-    await _s.delete(key: _key(_kFails));
-    await _s.delete(key: _key(_kLockUntil));
-  }
 
   Future<bool> unlockWithBiometric() async {
     if (!await biometricEnabled()) return false;

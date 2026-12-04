@@ -63,8 +63,6 @@ String dayHeader(DateTime d) {
   return '${_weekdays[l.weekday - 1]}, ${_dayFmt.format(l)}';
 }
 
-String isoDate(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
-
 /// Phân tích số tiền người dùng gõ: "50.000" hoặc "50000" -> 50000
 int? parseMoney(String s) {
   final digits = s.replaceAll(RegExp(r'[^0-9]'), '');

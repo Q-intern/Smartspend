@@ -57,7 +57,6 @@ Future<bool> verifyPin(String pin, String hash) => Isolate.run(() {
 
 /// Bản băm giả để so sánh hằng thời gian khi bản ghi không tồn tại.
 final Future<String> dummyHash = hashPassword('khong-phai-mat-khau-that-123');
-final Future<String> dummyPinHash = hashPin('246810');
 
 /// Kiểm tra mã PIN 6 số khi tạo mới / đặt lại.
 String? pinProblem(String pin, {bool checkWeak = true}) {
@@ -170,6 +169,34 @@ class JwtService {
     );
     return jwt.sign(SecretKey(config.jwtSecret),
         algorithm: JWTAlgorithm.HS256, expiresIn: const Duration(minutes: 5));
+  }
+
+  /// Vé chờ mã xác minh email (10 phút) cho luồng Quên mật khẩu.
+  /// Loại `code_pending` tách riêng với vé chờ PIN để vé này không thể dùng ở bước nhập PIN.
+  String issueCodeTicket(String userId, String purpose, String codeId) {
+    final jwt = JWT(
+      {'typ': 'code_pending', 'purpose': purpose, 'rid': codeId},
+      subject: userId,
+      issuer: 'smartspend',
+    );
+    return jwt.sign(SecretKey(config.jwtSecret), algorithm: JWTAlgorithm.HS256, expiresIn: const Duration(minutes: 10));
+  }
+
+  ({String userId, String codeId})? verifyCodeTicket(String token, String purpose) {
+    try {
+      final jwt = JWT.verify(token, SecretKey(config.jwtSecret), issuer: 'smartspend');
+      final p = jwt.payload;
+      if (p is! Map ||
+          p['typ'] != 'code_pending' ||
+          p['purpose'] != purpose ||
+          jwt.subject == null ||
+          p['rid'] is! String) {
+        return null;
+      }
+      return (userId: jwt.subject!, codeId: p['rid'] as String);
+    } catch (_) {
+      return null;
+    }
   }
 
   ({String userId, String resetId, String? deviceName})? verifyPinResetToken(String token) {

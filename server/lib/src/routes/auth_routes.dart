@@ -10,6 +10,7 @@ import '../core/rate_limit.dart';
 import '../core/security.dart';
 import '../core/validate.dart';
 import '../services/email_service.dart';
+import '../services/verification_codes.dart';
 
 /// UC01 Đăng ký, UC02 Đăng nhập 2 bước (Mật khẩu -> Mã PIN bắt buộc),
 /// chống dò PIN lũy tiến bền vững (B4) và đặt lại PIN qua xác minh Email (B5).
@@ -24,6 +25,11 @@ class AuthRoutes {
   // Đếm sai cho định danh không tồn tại, để phản hồi giống hệt tài khoản có thật.
   final _unknownIdFails = RateLimiter(5, const Duration(minutes: 15));
   final _forgotByUser = RateLimiter(5, const Duration(minutes: 15));
+  // Quên mật khẩu: tối đa 5 lần xin mã mỗi tài khoản và 20 lần mỗi IP trong 15 phút.
+  final _pwForgotById = RateLimiter(5, const Duration(minutes: 15));
+  final _pwForgotByIp = RateLimiter(20, const Duration(minutes: 15));
+  // Đổi mật khẩu: nhập sai mật khẩu hiện tại quá 5 lần trong 15 phút thì tạm chặn.
+  final _pwChangeFails = RateLimiter(5, const Duration(minutes: 15));
 
   static const _genericLoginError = 'Email hoặc mật khẩu không đúng';
   static const _lockedMessage = 'Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.';
@@ -38,7 +44,10 @@ class AuthRoutes {
     ..post('/pin/change', _pinChange)
     ..post('/pin/forgot/request', _pinForgotRequest)
     ..post('/pin/forgot/verify', _pinForgotVerify)
-    ..post('/pin/forgot/confirm', _pinForgotConfirm);
+    ..post('/pin/forgot/confirm', _pinForgotConfirm)
+    ..post('/password/forgot/request', _passwordForgotRequest)
+    ..post('/password/forgot/confirm', _passwordForgotConfirm)
+    ..post('/password/change', _passwordChange);
 
   Map<String, dynamic> _publicUser(Map<String, dynamic> u) => clean({
         'id': u['id'],
@@ -78,9 +87,8 @@ class AuthRoutes {
       throw ApiError.badRequest('Bạn cần đồng ý để tiếp tục', 'terms_required');
     }
 
-    // Xác nhận đủ tuổi tối thiểu (A4-b; tương thích ngược nếu client chỉ gửi cờ age_confirmed mặc định).
-    final ageConfirmed = f.body.containsKey('age_confirmed') ? f.body['age_confirmed'] == true : true;
-    if (!ageConfirmed) {
+    // Xác nhận đủ tuổi tối thiểu (A4-b): bắt buộc gửi age_confirmed = true, thiếu trường cũng bị từ chối.
+    if (f.body['age_confirmed'] != true) {
       throw ApiError.badRequest('Bạn cần xác nhận đủ độ tuổi tối thiểu để tiếp tục', 'age_required');
     }
     final minAgeRaw = f.body['min_age'];
@@ -545,6 +553,162 @@ class AuthRoutes {
     });
     if (res is ApiError) throw res;
     return jsonOk(res);
+  }
+
+  /// Quên mật khẩu bước 1: nhập email hoặc số điện thoại, server gửi mã 6 số tới email đã đăng ký.
+  /// Phản hồi giống nhau dù tài khoản có tồn tại hay không (không cho dò tài khoản qua API này).
+  Future<Response> _passwordForgotRequest(Request req) async {
+    if (!_pwForgotByIp.hit(req.clientIp)) {
+      throw ApiError(429, 'rate_limited', 'Bạn đã yêu cầu gửi mã quá nhiều lần. Vui lòng thử lại sau 15 phút.');
+    }
+    final body = await readJson(req);
+    final rawId = (body['identifier'] is String ? body['identifier'] as String : '').trim();
+    if (rawId.isEmpty || rawId.length > 255) {
+      throw ApiError.badRequest('Vui lòng nhập email hoặc số điện thoại đã đăng ký', 'invalid_identifier');
+    }
+    final isEmail = rawId.contains('@');
+    final phone = isEmail ? null : normalizeVnPhone(rawId);
+    if (!isEmail && phone == null) {
+      throw ApiError.badRequest('Email hoặc số điện thoại không đúng định dạng', 'invalid_identifier');
+    }
+    final key = isEmail ? rawId.toLowerCase() : phone!;
+    final u = isEmail
+        ? await c.db.one('SELECT id, email FROM users WHERE lower(email) = @e', {'e': key})
+        : await c.db.one('SELECT id, email FROM users WHERE phone = @p', {'p': key});
+    // Đếm theo tài khoản (nhập email hay SĐT của cùng tài khoản đều chung lượt); không có tài khoản thì đếm theo chuỗi đã nhập.
+    if (!_pwForgotById.hit(u?['id'] as String? ?? key)) {
+      throw ApiError(429, 'rate_limited', 'Bạn đã yêu cầu gửi mã quá nhiều lần. Vui lòng thử lại sau 15 phút.');
+    }
+    final email = (u?['email'] as String?)?.trim() ?? '';
+
+    String ticket;
+    if (u != null && email.isNotEmpty) {
+      final uid = u['id'] as String;
+      final created = await c.db.tx((s) => VerificationCodes.create(
+            s,
+            userId: uid,
+            purpose: VerificationCodes.passwordReset,
+            targetEmail: email,
+          ));
+      await c.email.sendPasswordResetCode(toEmail: email, code: created.code);
+      ticket = c.jwt.issueCodeTicket(uid, VerificationCodes.passwordReset, created.id);
+    } else {
+      // Tài khoản không tồn tại: vẫn trả vé (trỏ tới bản ghi không có thật) để phản hồi trông như nhau.
+      ticket = c.jwt.issueCodeTicket(const Uuid().v4(), VerificationCodes.passwordReset, const Uuid().v4());
+    }
+    return jsonOk({
+      'message': 'Nếu tài khoản tồn tại, mã xác minh 6 số đã được gửi tới email đăng ký của tài khoản.',
+      'expires_in': 600,
+      // Chế độ gửi của server (cấu hình chung, giống nhau với mọi tài khoản): app chỉ hiện ghi chú hộp thư mô phỏng khi cần.
+      'delivery': c.email.isRealEmailConfigured ? 'email' : 'simulated',
+      'reset_ticket': ticket,
+    });
+  }
+
+  /// Quên mật khẩu bước 2: nhập mã 6 số và mật khẩu mới. Đặt lại xong thì hủy mọi phiên đăng nhập;
+  /// người dùng đăng nhập lại bằng mật khẩu mới và vẫn phải nhập mã PIN như bình thường.
+  Future<Response> _passwordForgotConfirm(Request req) async {
+    final body = await readJson(req);
+    final rawTicket = _extractBearer(req) ?? (body['reset_ticket'] is String ? body['reset_ticket'] as String : null);
+    final ticket = rawTicket == null ? null : c.jwt.verifyCodeTicket(rawTicket, VerificationCodes.passwordReset);
+    if (ticket == null) {
+      throw ApiError(401, 'reset_session_expired', 'Phiên đặt lại mật khẩu đã hết hạn. Vui lòng yêu cầu gửi mã mới.');
+    }
+    final pw = body['new_password'];
+    if (pw is! String) throw ApiError.badRequest('Mật khẩu mới không hợp lệ', 'weak_password');
+    final prob = passwordProblem(pw);
+    if (prob != null) throw ApiError.badRequest(prob, 'weak_password');
+    final code = (body['code'] is String ? body['code'] as String : '').trim();
+    final hash = await hashPassword(pw);
+
+    String? email;
+    final res = await c.db.tx<Object>((s) async {
+      final r = await VerificationCodes.consume(
+        s,
+        userId: ticket.userId,
+        purpose: VerificationCodes.passwordReset,
+        codeId: ticket.codeId,
+        code: code,
+      );
+      if (r is ApiError) return r;
+      final u = await s.row(
+        'UPDATE users SET password_hash = @h, failed_login_count = 0, locked_until = NULL '
+        'WHERE id = @u RETURNING email',
+        {'h': hash, 'u': ticket.userId},
+      );
+      if (u == null) {
+        return ApiError(400, 'code_expired', 'Mã xác minh đã hết hạn hoặc không còn hiệu lực. Hãy gửi lại mã mới.');
+      }
+      email = u['email'] as String?;
+      // Mật khẩu có thể đã lộ: thu hồi mọi phiên và mã thiết bị nhận thông báo.
+      await s.run('UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = @u AND revoked_at IS NULL',
+          {'u': ticket.userId});
+      await s.run('DELETE FROM device_tokens WHERE user_id = @u', {'u': ticket.userId});
+      return true;
+    });
+    if (res is ApiError) throw res;
+    if (email != null) {
+      await c.email.sendNotice(
+        toEmail: email!,
+        subject: 'Mật khẩu đã được đặt lại',
+        text: 'Mật khẩu tài khoản SmartSpend của bạn vừa được đặt lại bằng mã xác minh email. '
+            'Mọi thiết bị đã bị đăng xuất. Nếu không phải bạn, hãy đặt lại mật khẩu ngay.',
+      );
+    }
+    return jsonOk({'changed': true});
+  }
+
+  /// Đổi mật khẩu khi đang đăng nhập (cần access token đã qua PIN và mật khẩu hiện tại).
+  /// Giữ phiên đang dùng (nếu gửi kèm refresh_token), thu hồi phiên trên các thiết bị khác.
+  Future<Response> _passwordChange(Request req) async {
+    final uid = req.userId;
+    final body = await readJson(req);
+    final current = body['current_password'] is String ? body['current_password'] as String : '';
+    final next = body['new_password'] is String ? body['new_password'] as String : '';
+    final keepRefresh = body['refresh_token'] is String ? body['refresh_token'] as String : null;
+    final prob = passwordProblem(next);
+    if (prob != null) throw ApiError.badRequest(prob, 'weak_password');
+    if (_pwChangeFails.count(uid) >= 5) {
+      throw ApiError(
+          429, 'rate_limited', 'Bạn đã nhập sai mật khẩu hiện tại quá nhiều lần. Vui lòng thử lại sau 15 phút.');
+    }
+    final u = await c.db.one('SELECT password_hash, email FROM users WHERE id = @u', {'u': uid});
+    if (u == null) throw ApiError.unauthorized();
+    if (!await verifyPassword(current, u['password_hash'] as String)) {
+      _pwChangeFails.hit(uid);
+      throw ApiError.badRequest('Mật khẩu hiện tại không đúng', 'invalid_current_password');
+    }
+    if (await verifyPassword(next, u['password_hash'] as String)) {
+      throw ApiError.badRequest('Mật khẩu mới phải khác mật khẩu hiện tại', 'same_password');
+    }
+    final hash = await hashPassword(next);
+    final revoked = await c.db.tx((s) async {
+      await s.run('UPDATE users SET password_hash = @h WHERE id = @u', {'h': hash, 'u': uid});
+      String? keepFamily;
+      if (keepRefresh != null && keepRefresh.length == 64) {
+        final row = await s.row(
+          'SELECT family_id FROM refresh_tokens WHERE token_hash = @h AND user_id = @u',
+          {'h': sha256Hex(keepRefresh), 'u': uid},
+        );
+        keepFamily = row?['family_id'] as String?;
+      }
+      final r = await s.row(
+        'WITH x AS (UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = @u AND revoked_at IS NULL '
+        'AND (@f::uuid IS NULL OR family_id <> @f::uuid) RETURNING 1) SELECT count(*)::int AS n FROM x',
+        {'u': uid, 'f': keepFamily},
+      );
+      return (r!['n'] as int);
+    });
+    final email = u['email'] as String?;
+    if (email != null) {
+      await c.email.sendNotice(
+        toEmail: email,
+        subject: 'Mật khẩu đã được thay đổi',
+        text: 'Mật khẩu tài khoản SmartSpend của bạn vừa được đổi trong phần Cài đặt. '
+            'Nếu không phải bạn, hãy dùng "Quên mật khẩu?" để đặt lại ngay.',
+      );
+    }
+    return jsonOk({'changed': true, 'other_sessions_revoked': revoked});
   }
 
   /// Kiểm tra mã PIN với bộ đếm bền vững và khóa lũy tiến trên PostgreSQL (B4):
