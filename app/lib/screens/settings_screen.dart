@@ -12,7 +12,6 @@ import 'auth_screens.dart';
 import 'legal_screens.dart';
 import 'lock_screens.dart';
 import 'report_screen.dart';
-import 'wallet_screens.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -59,7 +58,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final d = context.watch<AppData>();
     final s = context.read<Session>();
     final st = d.settings;
-    final features = Map<String, dynamic>.from(d.me?['features'] ?? {});
     return Scaffold(
       appBar: AppBar(title: const Text('Cài đặt')),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 32), children: [
@@ -105,13 +103,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       }
                       _refreshLock();
                     },
-            ),
-            ListTile(
-              key: const ValueKey('settings_change_password'),
-              leading: const Icon(Icons.password),
-              title: const Text('Đổi mật khẩu'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => openChangePassword(context),
             ),
             ListTile(
               leading: const Icon(Icons.pin_outlined),
@@ -174,12 +165,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Card(
           child: Column(children: [
             ListTile(
-              leading: const Icon(Icons.account_balance_wallet_outlined),
-              title: const Text('Ví'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletsScreen(standalone: true))),
-            ),
-            ListTile(
               leading: const Icon(Icons.category_outlined),
               title: const Text('Danh mục'),
               trailing: const Icon(Icons.chevron_right),
@@ -193,47 +178,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ]),
         ),
-        const SectionTitle('Pháp lý & Dữ liệu cá nhân'),
+        const SectionTitle('Dữ liệu cá nhân'),
         Card(
           child: Column(children: [
             ListTile(
               key: const ValueKey('settings_privacy_data_tile'),
               leading: const Icon(Icons.shield_outlined),
               title: const Text('Quyền riêng tư và dữ liệu'),
-              subtitle: const Text('Trạng thái đồng ý, công tắc AI/thông báo đẩy, tải bản sao hoặc xóa tài khoản'),
+              subtitle: const Text('Điều khoản, đồng ý dùng AI và thông báo đẩy, tải bản sao hoặc xóa tài khoản'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivacyAndDataScreen())),
-            ),
-            ListTile(
-              key: const ValueKey('settings_terms_policy_tile'),
-              leading: const Icon(Icons.gavel_outlined),
-              title: const Text('Điều khoản & Chính sách'),
-              subtitle: const Text('Điều khoản sử dụng và Chính sách bảo vệ dữ liệu cá nhân'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => showModalBottomSheet<void>(
-                context: context,
-                showDragHandle: true,
-                builder: (c) => SafeArea(
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    ListTile(
-                      leading: const Icon(Icons.description_outlined),
-                      title: const Text('Điều khoản sử dụng'),
-                      onTap: () {
-                        Navigator.pop(c);
-                        openLegalDoc(context, LegalDocKind.terms);
-                      },
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.privacy_tip_outlined),
-                      title: const Text('Chính sách chia sẻ và bảo vệ dữ liệu cá nhân'),
-                      onTap: () {
-                        Navigator.pop(c);
-                        openLegalDoc(context, LegalDocKind.privacy);
-                      },
-                    ),
-                  ]),
-                ),
-              ),
             ),
           ]),
         ),
@@ -241,16 +195,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Card(
           child: Column(children: [
             ListTile(leading: const Icon(Icons.dns_outlined), title: const Text('Máy chủ'), subtitle: Text(AppConfig.apiUrl)),
-            ListTile(
-              leading: const Icon(Icons.auto_awesome),
-              title: const Text('Phân tích AI'),
-              subtitle: Text(features['ai'] == true ? 'Đã kết nối dịch vụ AI' : 'Bộ phân tích cơ bản (chưa kết nối AI)'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.notifications_active_outlined),
-              title: const Text('Thông báo đẩy'),
-              subtitle: Text(features['push'] == true ? 'Máy chủ đã bật' : 'Máy chủ chưa cấu hình (vẫn xem được trong mục Cảnh báo)'),
-            ),
           ]),
         ),
         const SizedBox(height: 20),

@@ -379,23 +379,9 @@ class AccountScreen extends StatelessWidget {
             ),
           ]),
         ),
-        const SectionTitle('Dữ liệu của bạn'),
-        Card(
-          child: Column(children: [
-            ListTile(
-              leading: const Icon(Icons.download_outlined),
-              title: const Text('Tải bản sao dữ liệu'),
-              subtitle: const Text('Tệp JSON gồm hồ sơ, ví, giao dịch, ngân sách, cảnh báo và lịch sử đồng ý'),
-              onTap: () => exportMyDataFlow(context),
-            ),
-            ListTile(
-              leading: Icon(Icons.delete_forever_outlined, color: context.expenseColor),
-              title: Text('Xóa tài khoản', style: TextStyle(color: context.expenseColor)),
-              subtitle: const Text('Xóa vĩnh viễn tài khoản và toàn bộ dữ liệu'),
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DeleteAccountScreen())),
-            ),
-          ]),
-        ),
+        const SizedBox(height: 8),
+        Text('Tải bản sao dữ liệu hoặc xóa tài khoản: Cài đặt → Quyền riêng tư và dữ liệu.',
+            style: TextStyle(color: context.muted, fontSize: 13)),
       ]),
     );
   }

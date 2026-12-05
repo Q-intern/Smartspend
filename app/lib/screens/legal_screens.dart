@@ -972,41 +972,6 @@ class _PrivacyAndDataScreenState extends State<PrivacyAndDataScreen> {
     }
   }
 
-  Future<void> _editProfileName(String currentName) async {
-    final ctrl = TextEditingController(text: currentName);
-    final newName = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Chỉnh sửa họ tên'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          maxLength: 100,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(labelText: 'Họ tên'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Hủy')),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, ctrl.text.trim()),
-            child: const Text('Lưu'),
-          ),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    if (newName == null || newName.isEmpty || newName == currentName || !mounted) return;
-    try {
-      final res = await context.read<ApiClient>().patch('/me', {'full_name': newName});
-      if (!mounted) return;
-      final d = context.read<AppData>();
-      d.applyUpdatedMe(Map<String, dynamic>.from(res as Map));
-      showInfo(context, 'Đã cập nhật họ tên');
-    } catch (e) {
-      if (mounted) showError(context, e);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final d = context.watch<AppData>();
@@ -1053,9 +1018,10 @@ class _PrivacyAndDataScreenState extends State<PrivacyAndDataScreen> {
                 key: const ValueKey('privacy_ai_switch'),
                 secondary: const Icon(Icons.auto_awesome_outlined),
                 title: const Text('Xử lý bằng AI bên thứ ba (Google Gemini)'),
-                subtitle: const Text(
+                subtitle: Text(
                   'Chỉ gửi câu nhập nhanh hoặc câu hỏi kèm tên danh mục/ví, hoặc thống kê tổng hợp sang Google LLC (ngoài Việt Nam). '
-                  'Khi tắt, ứng dụng dùng bộ phân tích quy tắc nội bộ trên máy chủ.',
+                  'Khi tắt, ứng dụng dùng bộ phân tích quy tắc nội bộ trên máy chủ.'
+                  '${me['features']?['ai'] == true ? '' : '\nMáy chủ hiện chưa cấu hình AI nên vẫn dùng bộ quy tắc.'}',
                 ),
                 value: aiOn,
                 onChanged: _busyAi
@@ -1083,32 +1049,6 @@ class _PrivacyAndDataScreenState extends State<PrivacyAndDataScreen> {
                           granted: v,
                           sha256Doc: LegalConfig.pushConsentDocSha256,
                         ),
-              ),
-            ]),
-          ),
-          const SectionTitle('Hồ sơ dữ liệu của bạn'),
-          Card(
-            child: Column(children: [
-              ListTile(
-                leading: const Icon(Icons.person_outline),
-                title: Text((me['full_name'] as String?) ?? ''),
-                subtitle: Text([
-                  if ((me['email'] as String?)?.isNotEmpty == true) 'Email: ${me['email']}',
-                  if ((me['phone'] as String?)?.isNotEmpty == true) 'SĐT: ${me['phone']}',
-                ].join('\n')),
-                isThreeLine: true,
-                trailing: TextButton(
-                  onPressed: () => _editProfileName((me['full_name'] as String?) ?? ''),
-                  child: const Text('Sửa tên'),
-                ),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                key: const ValueKey('privacy_manage_account'),
-                leading: const Icon(Icons.manage_accounts_outlined),
-                title: const Text('Đổi email, số điện thoại, mật khẩu'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountScreen())),
               ),
             ]),
           ),
