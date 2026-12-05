@@ -14,6 +14,7 @@ import 'package:smartspend/state/app_data.dart';
 class _FakeChatApi extends ApiClient {
   _FakeChatApi(super.tokens);
   final asked = <String>[];
+  final contexts = <Object?>[];
   var remaining = 30;
 
   @override
@@ -21,11 +22,17 @@ class _FakeChatApi extends ApiClient {
     expect(path, '/ai/chat');
     final q = (body as Map)['question'] as String;
     asked.add(q);
+    contexts.add((body)['context']);
     if (q.contains('hết lượt')) {
       throw ApiException(429, 'ai_limit', 'Bạn đã dùng hết lượt hỏi đáp hôm nay, vui lòng thử lại vào ngày mai.');
     }
     remaining--;
-    return {'intent': 'spend_total', 'answer': 'Tháng này (12/2026), bạn đã chi 1.250.000đ (8 khoản).', 'remaining_today': remaining};
+    return {
+      'intent': 'spend_total',
+      'answer': 'Tháng này (12/2026), bạn đã chi 1.250.000đ (8 khoản).',
+      'context': {'intent': 'spend_total', 'period': 'this_month', 'category_id': 'c1'},
+      'remaining_today': remaining,
+    };
   }
 }
 
@@ -56,6 +63,22 @@ void main() {
     expect(find.textContaining('1.250.000đ'), findsOneWidget);
     expect(find.text('Còn 29 câu hỏi hôm nay'), findsOneWidget);
     expect(find.text('Gợi ý câu hỏi'), findsNothing);
+  });
+
+  testWidgets('Câu sau gửi kèm ngữ cảnh của câu trước; "Cuộc trò chuyện mới" xóa ngữ cảnh', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Tháng này tôi chi bao nhiêu?'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'còn tháng trước thì sao?');
+    await tester.tap(find.byTooltip('Gửi'));
+    await tester.pumpAndSettle();
+    expect(api.contexts, [null, {'intent': 'spend_total', 'period': 'this_month', 'category_id': 'c1'}]);
+    await tester.tap(find.byTooltip('Cuộc trò chuyện mới'));
+    await tester.pumpAndSettle();
+    expect(find.text('Gợi ý câu hỏi'), findsOneWidget);
+    await tester.tap(find.text('Số dư các ví'));
+    await tester.pumpAndSettle();
+    expect(api.contexts.last, isNull);
   });
 
   testWidgets('Gõ câu hỏi rồi gửi; hết lượt thì hiện thông báo của server', (tester) async {

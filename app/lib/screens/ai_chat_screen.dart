@@ -10,6 +10,8 @@ import 'ai_screen.dart' show maskMoneyText;
 /// UC20 Hỏi AI về chi tiêu của mình.
 /// AI chỉ hiểu câu hỏi; con số do server tự tính trên dữ liệu thật. Cuộc trò chuyện chỉ nằm trong
 /// bộ nhớ của màn hình này: đóng màn hình là mất, không lưu lên server hay vào máy.
+/// App giữ "ngữ cảnh" của câu trả lời trước (loại câu hỏi, kỳ, danh mục, ví) và gửi kèm câu sau,
+/// nhờ vậy hỏi tiếp kiểu "còn tháng trước thì sao?" vẫn hiểu.
 class AiChatScreen extends StatefulWidget {
   const AiChatScreen({super.key});
   @override
@@ -37,6 +39,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
   final _messages = <ChatMessage>[];
   bool _sending = false;
   int? _remaining;
+  Map<String, dynamic>? _context;
 
   @override
   void dispose() {
@@ -56,10 +59,12 @@ class _AiChatScreenState extends State<AiChatScreen> {
     });
     _toBottom();
     try {
-      final r = await context.read<ApiClient>().post('/ai/chat', {'question': q});
+      final r = await context.read<ApiClient>().post('/ai/chat', {'question': q, if (_context != null) 'context': _context});
       if (!mounted) return;
       setState(() {
         _messages.add(ChatMessage(false, '${r['answer']}'));
+        final c = r['context'];
+        _context = c is Map ? Map<String, dynamic>.from(c) : null;
         _remaining = (r['remaining_today'] as num?)?.toInt();
       });
     } on ApiException catch (e) {
@@ -84,7 +89,19 @@ class _AiChatScreenState extends State<AiChatScreen> {
   Widget build(BuildContext context) {
     final hide = context.select<AppData, bool>((d) => d.hideAmounts);
     return Scaffold(
-      appBar: AppBar(title: const Text('Hỏi AI về chi tiêu')),
+      appBar: AppBar(title: const Text('Hỏi AI về chi tiêu'), actions: [
+        if (_messages.isNotEmpty)
+          IconButton(
+            tooltip: 'Cuộc trò chuyện mới',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: _sending
+                ? null
+                : () => setState(() {
+                      _messages.clear();
+                      _context = null;
+                    }),
+          ),
+      ]),
       body: SafeArea(
         child: Column(children: [
           Expanded(
@@ -94,8 +111,8 @@ class _AiChatScreenState extends State<AiChatScreen> {
               children: [
                 _Bubble(
                   fromUser: false,
-                  text: 'Chào bạn! Hãy hỏi về chi tiêu của bạn, ví dụ "Tháng này tôi chi bao nhiêu cho Ăn uống?". '
-                      'Số liệu được tính trực tiếp từ giao dịch của bạn.',
+                  text: 'Chào bạn! Hãy hỏi về chi tiêu của bạn, ví dụ "Tháng này tôi chi bao nhiêu cho Ăn uống?", '
+                      'rồi hỏi tiếp "còn tháng trước thì sao?". Số liệu được tính trực tiếp từ giao dịch của bạn.',
                 ),
                 for (final m in _messages) _Bubble(fromUser: m.fromUser, text: hide && !m.fromUser ? maskMoneyText(m.text) : m.text),
                 if (_sending)
