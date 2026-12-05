@@ -17,7 +17,9 @@ class AiService {
   final Config config;
   final Db db;
   final GeminiClient gemini;
-  AiService(this.config, this.db) : gemini = GeminiClient(config.geminiApiKey, config.geminiModel);
+  AiService(this.config, this.db)
+      : gemini = GeminiClient(config.geminiApiKey, config.geminiModel,
+            relayUrl: config.gmailScriptUrl, relaySecret: config.gmailScriptSecret);
 
   // ---------------------------------------------------------------- giới hạn lượt
   /// Tăng lượt dùng trong ngày (theo múi giờ người dùng). Hết lượt -> 429.

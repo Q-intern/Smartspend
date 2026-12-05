@@ -12,6 +12,8 @@
  *    và dán vào biến GMAIL_SCRIPT_URL trên Render.
  *
  * Giới hạn của Gmail cá nhân: khoảng 100 người nhận mỗi ngày.
+ * Script còn chuyển tiếp yêu cầu Gemini (action = 'gemini') khi Google chặn máy chủ theo vị trí; sau khi dán bản mới
+ * phải chạy lại hàm thuGui một lần để cấp thêm quyền "kết nối dịch vụ bên ngoài", rồi Triển khai phiên bản mới.
  */
 const SECRET = 'THAY_BANG_CHUOI_BI_MAT_CUA_BAN';
 
@@ -21,6 +23,17 @@ function doPost(e) {
     // Chưa thay chuỗi bí mật ở dòng SECRET phía trên (hoặc chuỗi quá ngắn) thì từ chối mọi yêu cầu.
     if (SECRET.length < 32 || d.secret !== SECRET) {
       return out_({ ok: false, error: 'sai_secret' });
+    }
+    // Gọi Gemini thay cho máy chủ khi Google chặn theo vị trí máy chủ (Render đặt ở Singapore).
+    if (d.action === 'gemini') {
+      if (!/^[a-z0-9.\-]{3,60}$/.test(String(d.model || '')) || !d.key || !d.body) {
+        return out_({ ok: false, error: 'thieu_hoac_sai_du_lieu' });
+      }
+      const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + d.model + ':generateContent', {
+        method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': String(d.key) },
+        payload: JSON.stringify(d.body), muteHttpExceptions: true,
+      });
+      return out_({ ok: true, status: r.getResponseCode(), body: r.getContentText() });
     }
     // Chỉ nhận đúng một địa chỉ người nhận, để script không bị lợi dụng gửi hàng loạt.
     const to = String(d.to || '').trim();

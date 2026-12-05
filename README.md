@@ -84,10 +84,11 @@ Nếu Gradle báo lỗi "different roots" (code ở ổ D, Flutter ở ổ C): `
 ## 2. Kiểm thử
 
 ```bash
-# Server: chạy server trước, sau đó chạy lệnh dưới (68 test).
+# Server: chạy server trước, sau đó chạy lệnh dưới (70 test).
 # - test/api_test.dart: 43 ca kiểm thử API, gồm các ca bảo mật như IDOR, khóa đăng nhập, refresh token bị dùng lại,
 #   tệp giả dạng ảnh, EXIF; PIN và khóa lũy tiến, quên PIN qua email mô phỏng, đồng ý chỉ-thêm, ví đa tiền tệ và chuyển tiền;
 #   quên/đổi mật khẩu, đổi email/SĐT, tải bản sao dữ liệu và xóa tài khoản; hỏi AI về chi tiêu.
+# - test/gemini_relay_test.dart: Google chặn theo vị trí máy chủ thì gọi Gemini qua Apps Script (giả lập).
 # - test/chat_intent_test.dart: hiểu câu hỏi theo quy tắc, loại bỏ kết quả AI lạ, tính kỳ so sánh (không cần server).
 # - test/pin_policy_test.dart: bảng thời gian khóa PIN lũy tiến, định dạng PIN, che email (không cần server).
 # - test/client_ip_test.dart: cách lấy IP thật khi chạy sau Cloudflare/Render (không cần server).
