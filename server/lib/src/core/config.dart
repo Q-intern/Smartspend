@@ -33,6 +33,8 @@ class Config {
   final bool trustProxy;
   final String brevoApiKey;
   final String emailFrom;
+  final String gmailScriptUrl;
+  final String gmailScriptSecret;
   final String simulatedMailboxPath;
 
   Config({
@@ -64,6 +66,8 @@ class Config {
     required this.trustProxy,
     this.brevoApiKey = '',
     this.emailFrom = '',
+    this.gmailScriptUrl = '',
+    this.gmailScriptSecret = '',
     this.simulatedMailboxPath = './storage/simulated_mailbox.log',
   });
 
@@ -150,6 +154,8 @@ class Config {
       trustProxy: getBool('TRUST_PROXY', false),
       brevoApiKey: get('BREVO_API_KEY'),
       emailFrom: get('EMAIL_FROM'),
+      gmailScriptUrl: get('GMAIL_SCRIPT_URL').trim(),
+      gmailScriptSecret: get('GMAIL_SCRIPT_SECRET').trim(),
       simulatedMailboxPath: get('SIMULATED_MAILBOX_PATH', './storage/simulated_mailbox.log'),
     );
   }

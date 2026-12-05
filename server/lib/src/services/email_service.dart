@@ -9,14 +9,20 @@ import '../core/config.dart';
 /// - Mặc định chạy ở chế độ MÔ PHỎNG HỌC THUẬT (`simulate`, miễn phí 100%, không gửi dữ liệu sang bên thứ ba):
 ///   ghi hộp thư mô phỏng ra log máy chủ + file `storage/simulated_mailbox.log` (đã gitignore).
 ///   Mã OTP không bao giờ trả về trong HTTP response để đảm bảo mật khẩu đơn thuần không thể tự lấy mã.
-/// - Nếu cấu hình `BREVO_API_KEY` và `EMAIL_FROM` trong `.env`, gửi email thật qua HTTPS Brevo REST API.
+/// - Nếu cấu hình `GMAIL_SCRIPT_URL` và `GMAIL_SCRIPT_SECRET`: gửi email thật bằng Gmail của chủ dự án qua một
+///   Google Apps Script (gọi bằng HTTPS, nên chạy được trên Render Free vốn chặn cổng SMTP). Mã script: tool/gmail_relay.gs.
+/// - Nếu cấu hình `BREVO_API_KEY` và `EMAIL_FROM`: gửi email thật qua HTTPS Brevo REST API.
+/// - Cách nào cấu hình thì thử lần lượt (Gmail trước, Brevo sau); tất cả đều lỗi thì quay về hộp thư mô phỏng.
 class EmailService {
   final Config config;
+  final http.Client _http;
 
-  EmailService(this.config);
+  EmailService(this.config, {http.Client? client}) : _http = client ?? http.Client();
 
-  bool get isRealEmailConfigured =>
-      config.brevoApiKey.isNotEmpty && config.emailFrom.isNotEmpty;
+  bool get _gmailConfigured => config.gmailScriptUrl.isNotEmpty && config.gmailScriptSecret.isNotEmpty;
+  bool get _brevoConfigured => config.brevoApiKey.isNotEmpty && config.emailFrom.isNotEmpty;
+
+  bool get isRealEmailConfigured => _gmailConfigured || _brevoConfigured;
 
   static String maskEmail(String email) {
     final at = email.indexOf('@');
@@ -64,9 +70,12 @@ class EmailService {
     required String text,
     String? code,
   }) async {
-    if (isRealEmailConfigured) {
+    if (_gmailConfigured && await _sendViaGmailScript(toEmail, subject, text)) {
+      return 'email';
+    }
+    if (_brevoConfigured) {
       try {
-        final res = await http
+        final res = await _http
             .post(
               Uri.parse('https://api.brevo.com/v3/smtp/email'),
               headers: {
@@ -89,12 +98,56 @@ class EmailService {
         }
         // Ghi kèm lý do Brevo trả về (vd 403 "account not yet activated", 401 "IP not authorized") để dễ xử lý.
         final reason = res.body.length > 300 ? res.body.substring(0, 300) : res.body;
-        stderr.writeln('[email] Brevo trả mã ${res.statusCode}: $reason. Chuyển sang hộp thư mô phỏng cục bộ');
+        stderr.writeln('[email] Brevo trả mã ${res.statusCode}: $reason. Chuyển sang hộp thư mô phỏng');
       } catch (e) {
-        stderr.writeln('[email] Không gửi được qua Brevo (${e.runtimeType}), chuyển sang hộp thư mô phỏng cục bộ');
+        stderr.writeln('[email] Không gửi được qua Brevo (${e.runtimeType}), chuyển sang hộp thư mô phỏng');
       }
     }
 
+    return _simulate(toEmail: toEmail, subject: subject, text: text, code: code);
+  }
+
+  /// Gửi qua Google Apps Script (web app). Apps Script trả 302 chuyển hướng tới trang kết quả:
+  /// thư đã được gửi ở lượt POST, lượt GET theo chuyển hướng chỉ để đọc kết quả {"ok": true}.
+  Future<bool> _sendViaGmailScript(String toEmail, String subject, String text) async {
+    try {
+      var res = await _http
+          .post(
+            Uri.parse(config.gmailScriptUrl),
+            headers: {'content-type': 'application/json'},
+            body: jsonEncode({
+              'secret': config.gmailScriptSecret,
+              'to': toEmail,
+              'subject': subject,
+              'body': text,
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+      final location = res.headers['location'];
+      if (res.statusCode >= 300 && res.statusCode < 400 && location != null) {
+        res = await _http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
+      }
+      Object? data;
+      try {
+        data = jsonDecode(res.body);
+      } catch (_) {}
+      if (res.statusCode == 200 && data is Map && data['ok'] == true) return true;
+      final reason = data is Map && data['error'] != null
+          ? data['error'].toString()
+          : (res.body.length > 200 ? res.body.substring(0, 200) : res.body);
+      stderr.writeln('[email] Gmail Apps Script trả mã ${res.statusCode}: $reason');
+    } catch (e) {
+      stderr.writeln('[email] Không gọi được Gmail Apps Script (${e.runtimeType})');
+    }
+    return false;
+  }
+
+  Future<String> _simulate({
+    required String toEmail,
+    required String subject,
+    required String text,
+    String? code,
+  }) async {
     final now = DateTime.now().toUtc();
     final banner = [
       '============================================================',
