@@ -87,7 +87,9 @@ class EmailService {
         if (res.statusCode >= 200 && res.statusCode < 300) {
           return 'email';
         }
-        stderr.writeln('[email] Brevo trả mã ${res.statusCode}, chuyển sang hộp thư mô phỏng cục bộ');
+        // Ghi kèm lý do Brevo trả về (vd 403 "account not yet activated", 401 "IP not authorized") để dễ xử lý.
+        final reason = res.body.length > 300 ? res.body.substring(0, 300) : res.body;
+        stderr.writeln('[email] Brevo trả mã ${res.statusCode}: $reason. Chuyển sang hộp thư mô phỏng cục bộ');
       } catch (e) {
         stderr.writeln('[email] Không gửi được qua Brevo (${e.runtimeType}), chuyển sang hộp thư mô phỏng cục bộ');
       }
