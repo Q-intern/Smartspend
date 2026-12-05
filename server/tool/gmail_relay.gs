@@ -4,7 +4,7 @@
  * Cách dùng (xem DEPLOY.md, mục "Gửi email thật"):
  * 1. Vào https://script.google.com bằng tài khoản Gmail sẽ dùng để gửi thư, chọn "Dự án mới".
  * 2. Xóa hết nội dung có sẵn, dán toàn bộ file này vào.
- * 3. Thay giá trị SECRET bên dưới bằng một chuỗi ngẫu nhiên dài (giống hệt biến GMAIL_SCRIPT_SECRET trên Render).
+ * 3. Thay giá trị SECRET bên dưới (chỉ có MỘT chỗ, ở dòng const SECRET) bằng một chuỗi ngẫu nhiên dài (giống hệt biến GMAIL_SCRIPT_SECRET trên Render).
  * 4. Chọn hàm "thuGui" rồi bấm Chạy để cấp quyền gửi thư (Google sẽ cảnh báo ứng dụng chưa xác minh:
  *    chọn Nâng cao -> Đi tới dự án (không an toàn) -> Cho phép). Hộp thư sẽ nhận một thư thử.
  * 5. Triển khai -> Tùy chọn triển khai mới -> Loại: Ứng dụng web; Thực thi với tư cách: Tôi;
@@ -18,7 +18,8 @@ const SECRET = 'THAY_BANG_CHUOI_BI_MAT_CUA_BAN';
 function doPost(e) {
   try {
     const d = JSON.parse(e.postData.contents);
-    if (SECRET === 'THAY_BANG_CHUOI_BI_MAT_CUA_BAN' || d.secret !== SECRET) {
+    // Chưa thay chuỗi bí mật ở dòng SECRET phía trên (hoặc chuỗi quá ngắn) thì từ chối mọi yêu cầu.
+    if (SECRET.length < 32 || d.secret !== SECRET) {
       return out_({ ok: false, error: 'sai_secret' });
     }
     // Chỉ nhận đúng một địa chỉ người nhận, để script không bị lợi dụng gửi hàng loạt.
