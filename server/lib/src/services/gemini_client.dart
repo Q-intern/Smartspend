@@ -51,7 +51,14 @@ class GeminiClient {
             .timeout(timeout);
         if (res.statusCode == 400 && withSchema) continue; // thử lại không kèm schema
         if (res.statusCode != 200) {
-          stderr.writeln('[ai] Gemini trả về mã ${res.statusCode}');
+          // Ghi kèm lý do Google trả về (vd "API key not valid") để dễ xử lý; không ghi nội dung gửi đi.
+          var reason = '';
+          try {
+            final err = (jsonDecode(utf8.decode(res.bodyBytes)) as Map)['error'] as Map?;
+            reason = ' ${err?['status'] ?? ''}: ${err?['message'] ?? ''}';
+          } catch (_) {}
+          if (reason.length > 220) reason = reason.substring(0, 220);
+          stderr.writeln('[ai] Gemini trả về mã ${res.statusCode}$reason (model: $model)');
           return null;
         }
         final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;

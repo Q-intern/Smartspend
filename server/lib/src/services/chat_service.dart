@@ -22,7 +22,7 @@ class ChatService {
 
   static const intents = [
     'spend_total', 'income_total', 'compare', 'top_categories', 'top_expenses',
-    'daily_average', 'budget_status', 'wallet_balance', 'net', 'unknown',
+    'daily_average', 'by_day', 'budget_status', 'wallet_balance', 'net', 'unknown',
   ];
   static const periods = [
     'today', 'yesterday', 'this_week', 'last_week', 'this_month', 'last_month',
@@ -68,6 +68,7 @@ intent (chọn đúng một):
 - top_categories: chi nhiều nhất vào danh mục nào
 - top_expenses: các khoản chi lớn nhất
 - daily_average: trung bình mỗi ngày tiêu bao nhiêu
+- by_day: chi tiêu theo từng ngày, chi vào những ngày nào, ngày nào tiêu nhiều nhất
 - budget_status: ngân sách còn bao nhiêu, có vượt không
 - wallet_balance: số dư ví, còn bao nhiêu tiền trong ví
 - net: thu trừ chi trong kỳ, dư bao nhiêu, tiết kiệm được không, lời hay lỗ
@@ -373,6 +374,8 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
       intent = 'net';
     } else if (any(['so du', 'con bao nhieu tien', 'trong vi', 'tai san']) || (wal != null && any(['con bao nhieu', 'con lai', 'con']))) {
       intent = 'wallet_balance';
+    } else if (any(['ngay nao', 'nhung ngay', 'theo ngay', 'tung ngay', 'cac ngay', 'hom nao', 'bua nao'])) {
+      intent = 'by_day';
     } else if (any(['so voi', 'so sanh', 'tang hay giam', 'tang khong', 'giam khong', 'nhieu hon', 'it hon'])) {
       intent = 'compare';
     } else if (any(['trung binh', 'moi ngay', 'binh quan'])) {
@@ -550,7 +553,7 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
     if (intent == 'unknown') {
       return 'Mình chưa hiểu câu hỏi này. Mình trả lời được các câu về: tổng chi hoặc thu theo kỳ, '
           'danh mục hay ví; so sánh với kỳ trước; chi nhiều nhất vào đâu; khoản chi lớn nhất; '
-          'trung bình mỗi ngày; thu trừ chi còn dư bao nhiêu; ngân sách còn lại; số dư các ví. Ví dụ: "Tháng này tôi chi bao nhiêu cho Ăn uống?"';
+          'trung bình mỗi ngày; chi theo từng ngày; thu trừ chi còn dư bao nhiêu; ngân sách còn lại; số dư các ví. Ví dụ: "Tháng này tôi chi bao nhiêu cho Ăn uống?"';
     }
     if (intent == 'wallet_balance') {
       final w = q['wallet'] as Map<String, dynamic>?;
@@ -654,6 +657,26 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
         }
         if (net == 0) return '$head: vừa đủ, không dư không thiếu$approx.';
         return '$head: chi nhiều hơn thu ${vnd(-net)}$approx. Bạn thử hỏi "Tôi tiêu nhiều nhất vào đâu?" để xem nên bớt khoản nào.';
+
+      case 'by_day':
+        final rows = await db.q(
+            "SELECT to_char(t.occurred_at AT TIME ZONE @tz, 'DD/MM') AS d, "
+            "(t.occurred_at AT TIME ZONE @tz)::date AS day, sum($_vnd)::bigint AS v, count(*)::int AS n "
+            '$_txBase GROUP BY 1, 2 ORDER BY 2',
+            {...p, 's': _ts(r.s), 'e': _ts(r.e)});
+        if (rows.isEmpty) return '${r.label}, bạn chưa có khoản chi nào$scopeTxt.${await _emptyHint(p, r.e)}';
+        final today = DateTime.utc(ln.year, ln.month, ln.day);
+        final span = r.ongoing ? today.difference(r.s).inDays + 1 : r.e.difference(r.s).inDays;
+        String line(Map<String, dynamic> x) => '${x['d']}: ${vnd(x['v'] as int)} (${x['n']} khoản)';
+        final head = '${r.label}, bạn có chi tiêu vào ${rows.length}/$span ngày$scopeTxt';
+        final top = [...rows]..sort((a, b) => (b['v'] as int).compareTo(a['v'] as int));
+        final rest = span - rows.length;
+        final restTxt = rest > 0 ? '\nCó $rest ngày không chi gì.' : '\nNgày nào cũng có chi tiêu.';
+        if (rows.length <= 10) {
+          final most = rows.length > 1 ? '\nNhiều nhất là ngày ${top.first['d']} (${vnd(top.first['v'] as int)}).' : '';
+          return '$head:\n${rows.map(line).join('\n')}$most';
+        }
+        return '$head. Những ngày chi nhiều nhất:\n${top.take(5).map(line).join('\n')}$restTxt';
 
       case 'daily_average':
         final x = await _sum(p, r.s, r.e);

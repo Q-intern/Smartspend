@@ -96,6 +96,14 @@ void main() {
     expect(q('thời tiết hôm nay thế nào')['onlyPeriod'], isFalse);
   });
 
+  test('Hỏi theo ngày', () {
+    for (final t in ['thang 10 t chi tieu vao nhung ngay nao', 'ngày nào tuần này tiêu nhiều nhất', 'chi tiêu từng ngày tháng này']) {
+      expect(q(t)['intent'], 'by_day', reason: t);
+    }
+    expect(q('thang 10 t chi tieu vao nhung ngay nao')['month'], 10);
+    expect(q('trung bình mỗi ngày tiêu bao nhiêu')['intent'], 'daily_average');
+  });
+
   test('Nhận danh mục, ví và từ khóa trong câu', () {
     expect((q('tháng này chi bao nhiêu cho ăn uống')['category'] as Map)['name'], 'Ăn uống');
     expect((q('tuần này tiêu bao nhiêu từ ví momo')['wallet'] as Map)['name'], 'MoMo');
