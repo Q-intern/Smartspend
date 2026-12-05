@@ -445,7 +445,7 @@ class _PeriodSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mintBg = context.isDark ? AppColors.accentDark : context.cs.primaryContainer;
-    final mintFg = context.isDark ? const Color(0xFF06291D) : context.cs.onPrimaryContainer;
+    final mintFg = context.isDark ? AppColors.ink : context.cs.onPrimaryContainer;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [

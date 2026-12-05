@@ -10,11 +10,15 @@ Khi có lỗi, server trả về dạng: `{"error": {"code": "...", "message": "
 |---|---|
 | 400 | Dữ liệu không hợp lệ |
 | 401 | Chưa đăng nhập hoặc token hết hạn |
+| 403 | Không được phép (chưa qua bước PIN, hoặc chưa bật thông báo đẩy) |
 | 404 | Không tìm thấy, hoặc dữ liệu thuộc người khác |
 | 409 | Trùng lặp hoặc xung đột |
 | 413 | Dữ liệu quá lớn |
 | 415 | Sai loại tệp |
+| 423 | Mã PIN bị khóa hẳn, phải đặt lại qua email |
 | 429 | Gọi quá nhiều lần |
+| 500 | Lỗi máy chủ |
+| 502 | Lỗi dịch vụ bên ngoài (kho ảnh) |
 
 ## Tài khoản, Mã PIN bắt buộc và Bằng chứng đồng ý (UC01, UC02, Phần B & Phần A)
 | Phương thức | Đường dẫn | Mô tả |
@@ -107,3 +111,73 @@ Khi có lỗi, server trả về dạng: `{"error": {"code": "...", "message": "
 | GET | /reports/summary | Tham số: `period` (day/week/month/year/custom), `offset`, `from`, `to`, `wallet_id`, `wallet_type` (cash/bank). Trả về thu, chi, chênh lệch và so sánh với kỳ trước. Nếu kỳ chưa kết thúc thì so với cùng số ngày của kỳ trước. |
 | GET | /reports/categories | Thêm tham số `type`. Danh mục chiếm dưới 3% được gộp vào "Khác". `from`, `to` là ngày đầu và ngày cuối của kỳ (tính giống `/reports/summary`). |
 | GET | /reports/trend | Thêm tham số `group` (day/week/month). Mỗi mốc ghi ngày bắt đầu; mốc đầu tiên không sớm hơn ngày đầu kỳ (vd xem tháng 11 theo tuần thì mốc đầu là 01/11). |
+
+## Danh sách mã lỗi
+
+Sinh tự động từ code server (`ApiError` trong `server/lib`). Cột "Thông báo" là nội dung trường `message` server trả về (… là phần thay đổi theo tình huống).
+
+| HTTP | Mã lỗi (`code`) | Thông báo |
+|---|---|---|
+| 400 | `age_required` | Bạn cần xác nhận đủ độ tuổi tối thiểu để tiếp tục |
+| 400 | `category_type_mismatch` | Loại giao dịch không khớp loại danh mục |
+| 400 | `code_expired` | Mã xác minh đã hết hạn hoặc không còn hiệu lực. Hãy gửi lại mã mới. |
+| 400 | `default_category` | Danh mục mặc định chỉ được ẩn hoặc hiện |
+| 400 | `invalid_category` | Danh mục không hợp lệ |
+| 400 | `invalid_code` | Mã xác minh không đúng. Còn … lần thử. |
+| 400 | `invalid_current_password` | Mật khẩu hiện tại không đúng |
+| 400 | `invalid_email` | Email không đúng định dạng |
+| 400 | `invalid_identifier` | Vui lòng nhập email hoặc số điện thoại đã đăng ký |
+| 400 | `invalid_input` | Dữ liệu gửi lên không hợp lệ (mặc định của lỗi 400) |
+| 400 | `invalid_password` | Mật khẩu không đúng |
+| 400 | `invalid_phone` | Số điện thoại di động Việt Nam không hợp lệ (10 số bắt đầu bằng 03, 05, 07, 08, 09 hoặc +84) |
+| 400 | `invalid_purpose` | Mục đích đồng ý không hợp lệ |
+| 400 | `invalid_reset_code` | Mã xác minh không đúng. Còn … lần thử. |
+| 400 | `invalid_reset_token` | Yêu cầu đặt lại mã PIN không hợp lệ hoặc đã được sử dụng. |
+| 400 | `invalid_wallet` | Ví không hợp lệ |
+| 400 | `no_registered_email` | Tài khoản này chưa có địa chỉ email đăng ký để nhận mã xác minh. Vui lòng liên hệ bộ phận hỗ trợ. |
+| 400 | `not_enough_data` | Tháng này chưa có khoản chi nào nên chưa phân tích được. Hãy ghi thêm vài khoản chi rồi thử lại. |
+| 400 | `pin_not_set` | Tài khoản chưa thiết lập mã PIN |
+| 400 | `reset_code_expired` | Mã xác minh đã hết hạn hoặc không còn hiệu lực. Hãy gửi lại mã mới. |
+| 400 | `same_email` | Email mới trùng với email hiện tại |
+| 400 | `same_password` | Mật khẩu mới phải khác mật khẩu hiện tại |
+| 400 | `same_phone` | Số điện thoại mới trùng với số hiện tại |
+| 400 | `same_wallet` | Ví nguồn và ví nhận phải khác nhau |
+| 400 | `system_transaction` | Giao dịch hệ thống không sửa được, hãy dùng điều chỉnh số dư |
+| 400 | `terms_required` | Bạn cần đồng ý để tiếp tục |
+| 400 | `use_transfer_endpoint` | Giao dịch chuyển tiền được sửa qua /transfers/… |
+| 400 | `wallet_archived` | Ví đã được lưu trữ, hãy chọn ví khác |
+| 400 | `weak_password` | Mật khẩu mới không hợp lệ |
+| 401 | `invalid_credentials` | Sai thông tin đăng nhập (thông báo chung, không cho biết sai email/SĐT hay mật khẩu) |
+| 401 | `invalid_pin` | Mã PIN không đúng. Còn … lần thử trước khi tạm khóa. |
+| 401 | `pin_session_expired` | Phiên chờ thiết lập mã PIN đã hết hạn (quá 5 phút). Vui lòng đăng nhập lại. |
+| 401 | `reset_session_expired` | Phiên xác minh email đã hết hạn. Vui lòng yêu cầu gửi mã mới. |
+| 401 | `reset_token_expired` | Phiên đặt lại mã PIN đã hết hạn. Vui lòng xác minh lại email. |
+| 401 | `session_revoked` | Phiên đăng nhập đã bị thu hồi, vui lòng đăng nhập lại |
+| 401 | `token_expired` | Phiên đăng nhập đã hết hạn |
+| 401 | `unauthorized` | Phiên đăng nhập không hợp lệ |
+| 403 | `pin_required` | Vui lòng hoàn tất xác thực mã PIN trước khi truy cập dữ liệu |
+| 403 | `push_consent_required` | Thông báo đẩy đang tắt trong mục Quyền riêng tư và dữ liệu. |
+| 404 | `not_found` | Không tìm thấy dữ liệu hoặc dữ liệu không thuộc người dùng |
+| 409 | `attachment_limit` | Mỗi giao dịch chỉ được đính kèm tối đa 3 ảnh |
+| 409 | `category_in_budget` | Danh mục đang là danh mục duy nhất của ngân sách …. Hãy sửa hoặc xóa ngân sách đó trước. |
+| 409 | `category_in_use` | Danh mục đang có giao dịch, hãy chọn danh mục để chuyển sang |
+| 409 | `conflict` | Xung đột dữ liệu (mặc định của lỗi 409) |
+| 409 | `currency_locked` | Không thể đổi đơn vị tiền tệ khi ví đã có giao dịch hoặc số dư khác 0 |
+| 409 | `duplicate_budget` | Đã có ngân sách toàn bộ cho chu kỳ này |
+| 409 | `duplicate_name` | Tên danh mục đã tồn tại trong loại này |
+| 409 | `email_taken` | Email đã được sử dụng |
+| 409 | `last_wallet` | Phải giữ lại ít nhất một ví đang dùng |
+| 409 | `phone_taken` | Số điện thoại đã được sử dụng |
+| 409 | `pin_already_set` | Tài khoản đã có mã PIN. Vui lòng nhập mã PIN để hoàn tất đăng nhập. |
+| 409 | `wallet_has_transactions` | Ví đã có giao dịch, hãy lưu trữ thay vì xóa |
+| 413 | `too_large` | Dữ liệu gửi lên quá lớn |
+| 415 | `unsupported_type` | Chỉ nhận ảnh JPEG, PNG hoặc WebP |
+| 423 | `pin_reset_required` | Bạn đã nhập sai mã PIN 10 lần liên tiếp. Phiên đăng nhập đã bị hủy — vui lòng chọn "Quên mã PIN?" để xác minh email. |
+| 429 | `ai_limit` | Đã dùng hết lượt AI trong ngày cho chức năng này (đọc câu, phân tích hoặc viết cảnh báo) |
+| 429 | `code_exhausted` | Bạn đã nhập sai mã xác minh 5 lần. Vui lòng yêu cầu gửi mã mới. |
+| 429 | `login_locked` | Đăng nhập sai quá nhiều lần, tạm khóa 15 phút |
+| 429 | `pin_locked` | Nhập sai mã PIN nhiều lần, tạm khóa theo thời gian tăng dần |
+| 429 | `rate_limited` | Bạn thao tác quá nhanh, vui lòng thử lại sau |
+| 429 | `reset_code_exhausted` | Bạn đã nhập sai mã xác minh 5 lần. Vui lòng yêu cầu gửi mã mới. |
+| 500 | `server_error` | Lỗi máy chủ, vui lòng thử lại |
+| 502 | `storage_error` | Máy chủ chưa lưu được ảnh (lỗi kho ảnh). Ảnh vẫn được giữ trên máy để thử lại sau. |
