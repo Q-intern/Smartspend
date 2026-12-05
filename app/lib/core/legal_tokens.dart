@@ -8,7 +8,7 @@ class LegalTokens {
   LegalTokens._();
 
   // --- Phiên bản & tham số hiệu lực ---
-  static const String legalVersion = '2026-12-05';
+  static const String legalVersion = '2026-12-06';
   static const String minConsentVersion = '2026-11-30';
   static const String appVersion = '1.0.0+1';
   static const int minAge = 16;

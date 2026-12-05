@@ -35,7 +35,9 @@ class AiService {
           feature == 'parse'
               // UC11 (1a): hết lượt thì gợi ý nhập thủ công.
               ? 'Bạn đã dùng hết lượt nhập bằng AI hôm nay. Hãy nhập thủ công bằng nút + hoặc thử lại vào ngày mai.'
-              : 'Bạn đã dùng hết lượt phân tích hôm nay, vui lòng thử lại vào ngày mai.');
+              : feature == 'chat'
+                  ? 'Bạn đã dùng hết lượt hỏi đáp hôm nay, vui lòng thử lại vào ngày mai.'
+                  : 'Bạn đã dùng hết lượt phân tích hôm nay, vui lòng thử lại vào ngày mai.');
     }
     return limit - (r['call_count'] as int);
   }
@@ -73,7 +75,7 @@ Chỉ trả về JSON theo schema.''';
   /// - Kết quả được kiểm tra: đủ ngắn, không có số tiền, phải nhắc đúng tên (và đúng ngày với dự báo).
   /// - Trả về null nếu chưa có AI, hết lượt, AI lỗi hoặc kết quả không đạt -> nơi gọi dùng câu mẫu.
   /// Kiểm tra cả cấu hình máy chủ VÀ sự đồng ý riêng của người dùng cho mục đích gửi dữ liệu sang AI bên thứ ba (A4-c).
-  Future<bool> _canUseThirdPartyAi(String userId) async {
+  Future<bool> canUseThirdPartyAi(String userId) async {
     if (!gemini.enabled) return false;
     final row = await db.one(
       'SELECT ai_third_party_enabled FROM user_settings WHERE user_id = @u',
@@ -84,7 +86,7 @@ Chỉ trả về JSON theo schema.''';
 
   Future<({String title, String body})?> phraseAlert(String userId,
       {required String kind, required String name, required Map<String, Object> facts, String? mustContain}) async {
-    if (!await _canUseThirdPartyAi(userId)) return null;
+    if (!await canUseThirdPartyAi(userId)) return null;
     try {
       await consume(userId, 'phrase', config.aiPhrasePerDay);
     } on ApiError {
@@ -167,7 +169,7 @@ Chỉ trả về JSON theo schema.''';
 
     List<Map<String, dynamic>>? raw;
     var engine = 'basic';
-    if (await _canUseThirdPartyAi(userId)) {
+    if (await canUseThirdPartyAi(userId)) {
       final out = await gemini.generateJson(
         systemInstruction: _parseInstruction,
         input: {
@@ -478,7 +480,7 @@ QUY TẮC:
     final catNames = {for (final c in expenseCats) fold(c['name'] as String): c['name'] as String};
 
     var cards = <Map<String, dynamic>>[];
-    if ((agg['total_expense'] as int) > 0 && await _canUseThirdPartyAi(userId)) {
+    if ((agg['total_expense'] as int) > 0 && await canUseThirdPartyAi(userId)) {
       final out = await gemini.generateJson(
           systemInstruction: _insightInstruction, input: agg, schema: _insightSchema);
       final list = out?['insights'];

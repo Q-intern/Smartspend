@@ -95,7 +95,7 @@ Khi có lỗi, server trả về dạng: `{"error": {"code": "...", "message": "
 | POST | /alerts/:id/read, /alerts/read-all | Đánh dấu đã đọc. |
 | POST | /alerts/:id/feedback | `{feedback: "normal"}`: lần sau không cảnh báo bất thường cho danh mục này nữa. |
 
-## AI (UC11, UC12, UC13)
+## AI (UC11, UC12, UC13, UC20)
 | Phương thức | Đường dẫn | Mô tả |
 |---|---|---|
 | POST | /ai/parse | `{text}` (tối đa 300 ký tự) trả về `{engine, items: [bản xem trước], remaining_today}`. API không tự lưu giao dịch. |
@@ -103,6 +103,7 @@ Khi có lỗi, server trả về dạng: `{"error": {"code": "...", "message": "
 | POST | /ai/insights/analyze | Phân tích ngay. Mỗi ngày được gọi giới hạn số lần (`AI_ANALYZE_PER_DAY`). Tháng hiện tại chưa có khoản chi nào thì trả 400 `not_enough_data`, không trừ lượt và giữ nguyên thẻ cũ. |
 | PATCH | /ai/insights/:id | `{status: acted/dismissed}` |
 | GET | /ai/forecast | Dự báo cuối kỳ cho từng ngân sách. Cần ít nhất 2 tuần dữ liệu (`enough_data`); kỳ ngân sách mới bắt đầu dưới 3 ngày thì `too_early: true`. Khi chưa đủ điều kiện, `projected_total` và `projected_hit_at` là null, `will_exceed` là false. |
+| POST | /ai/chat | Hỏi AI về chi tiêu (UC20). `{question}` (1–300 ký tự) trả về `{engine: gemini/basic, intent, period, answer, remaining_today}`. AI chỉ chọn `intent` (spend_total, income_total, compare, top_categories, top_expenses, daily_average, budget_status, wallet_balance, unknown) và tham số (kỳ, danh mục, ví, từ khóa ghi chú); server tự tính số liệu và ghép `answer`. Không lưu câu hỏi. Tối đa `AI_CHAT_PER_DAY` câu mỗi ngày (mặc định 30), hết lượt trả 429 `ai_limit`. |
 
 ## Báo cáo (UC14)
 | Phương thức | Đường dẫn | Mô tả |

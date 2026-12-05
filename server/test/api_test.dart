@@ -914,6 +914,72 @@ void main() {
     });
   });
 
+  group('UC20 Hỏi AI về chi tiêu', () {
+    Future<String> ask(Api a, String q) async {
+      final (s, b) = await a.post('/ai/chat', {'question': q});
+      expect(s, 200, reason: '$b');
+      return b['answer'] as String;
+    }
+
+    test('số liệu do server tính đúng theo kỳ, danh mục, từ khóa ghi chú, ví', () async {
+      final a = await Api.register();
+      final w = await cashWallet(a);
+      final food = await catByName(a, 'Ăn uống');
+      final move = await catByName(a, 'Đi lại');
+      final salary = await catByName(a, 'Lương');
+      final now = DateTime.now();
+      await addTx(a, wallet: w['id'], cat: food['id'], amount: 45000, note: 'Cà phê sữa', at: now);
+      await addTx(a, wallet: w['id'], cat: food['id'], amount: 120000, note: 'Ăn tối', at: now);
+      await addTx(a, wallet: w['id'], cat: move['id'], amount: 300000, note: 'Đổ xăng', at: now);
+      await addTx(a, wallet: w['id'], cat: salary['id'], amount: 8000000, type: 'income', at: now);
+
+      var t = await ask(a, 'Tháng này tôi chi bao nhiêu?');
+      expect(t, contains('465.000đ'));
+      expect(t, contains('3 khoản'));
+      t = await ask(a, 'tháng này chi bao nhiêu cho ăn uống');
+      expect(t, contains('165.000đ'));
+      expect(t, contains('Ăn uống'));
+      t = await ask(a, 'cà phê tháng này hết bao nhiêu');
+      expect(t, contains('45.000đ'));
+      expect(t, contains('1 khoản'));
+      t = await ask(a, 'lương tháng này');
+      expect(t, contains('8.000.000đ'));
+      t = await ask(a, 'Tôi tiêu nhiều nhất vào đâu?');
+      expect(t.indexOf('Đi lại'), lessThan(t.indexOf('Ăn uống')), reason: t);
+      t = await ask(a, 'Khoản chi lớn nhất tháng này?');
+      expect(t.split('\n')[1], contains('300.000đ'));
+      t = await ask(a, 'Số dư các ví');
+      expect(t, contains('Tiền mặt'));
+      expect(t, contains('7.535.000đ'));
+      t = await ask(a, 'Ngân sách còn bao nhiêu?');
+      expect(t, contains('chưa đặt ngân sách'));
+    });
+
+    test('câu không hiểu thì nói rõ; câu quá dài bị từ chối; đếm lượt hỏi', () async {
+      final a = await Api.register();
+      var (s, b) = await a.post('/ai/chat', {'question': 'thời tiết hôm nay thế nào'});
+      expect(s, 200);
+      expect(b['intent'], 'unknown');
+      expect(b['answer'], contains('chưa hiểu'));
+      final r1 = b['remaining_today'] as int;
+      (s, b) = await a.post('/ai/chat', {'question': 'Tháng này tôi chi bao nhiêu?'});
+      expect(b['remaining_today'], r1 - 1);
+      (s, b) = await a.post('/ai/chat', {'question': 'x' * 301});
+      expect(s, 400);
+      (s, b) = await a.post('/ai/chat', {'question': '   '});
+      expect(s, 400);
+    });
+
+    test('chỉ tính dữ liệu của chính người hỏi', () async {
+      final a = await Api.register();
+      final b = await Api.register();
+      await addTx(a, wallet: (await cashWallet(a))['id'], cat: (await catByName(a, 'Ăn uống'))['id'], amount: 999000);
+      expect(await ask(b, 'Tháng này tôi chi bao nhiêu?'), contains('chưa có khoản chi'));
+      final (s, _) = await Api().post('/ai/chat', {'question': 'Tháng này tôi chi bao nhiêu?'});
+      expect(s, 401);
+    });
+  });
+
   group('6.2 Phân tích khi chưa có khoản chi', () {
     test('chưa có khoản chi trong tháng: báo chưa đủ dữ liệu, không trừ lượt', () async {
       final a = await Api.register();

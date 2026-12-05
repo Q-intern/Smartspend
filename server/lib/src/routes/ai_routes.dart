@@ -5,18 +5,21 @@ import '../app_context.dart';
 import '../core/http.dart';
 import '../core/validate.dart';
 import '../services/ai_service.dart';
+import '../services/chat_service.dart';
 
-/// UC11 Nhập bằng ngôn ngữ tự nhiên, UC12 Phân tích & gợi ý, UC13 Dự báo.
+/// UC11 Nhập bằng ngôn ngữ tự nhiên, UC12 Phân tích & gợi ý, UC13 Dự báo, UC20 Hỏi AI về chi tiêu.
 class AiRoutes {
   final AppContext c;
-  AiRoutes(this.c);
+  AiRoutes(this.c) : chat = ChatService(c.config, c.db, c.ai);
+  final ChatService chat;
 
   Router get router => Router()
     ..post('/parse', _parse)
     ..get('/insights', _insights)
     ..post('/insights/analyze', _analyze)
     ..patch('/insights/<id>', _setStatus)
-    ..get('/forecast', _forecast);
+    ..get('/forecast', _forecast)
+    ..post('/chat', _chat);
 
   /// AI chỉ trả bản xem trước; người dùng xác nhận rồi app mới gọi POST /transactions.
   Future<Response> _parse(Request req) async {
@@ -56,6 +59,13 @@ class AiRoutes {
         {'s': status, 'id': id, 'u': req.userId});
     if (n == 0) throw ApiError.notFound();
     return noContent();
+  }
+
+  /// UC20: AI chỉ chọn loại câu hỏi và tham số; server tự tính và ghép câu trả lời. Không lưu câu hỏi.
+  Future<Response> _chat(Request req) async {
+    final f = Fields(await readJson(req));
+    final question = f.str('question', max: 300, label: 'Câu hỏi');
+    return jsonOk(await chat.ask(req.userId, question));
   }
 
   Future<Response> _forecast(Request req) async {

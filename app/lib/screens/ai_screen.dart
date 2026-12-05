@@ -9,6 +9,7 @@ import '../state/app_data.dart';
 import '../widgets/common.dart';
 import '../widgets/fetch.dart';
 import '../widgets/top_actions.dart';
+import 'ai_chat_screen.dart';
 import 'ai_input_screen.dart';
 import 'budget_screens.dart';
 import 'legal_screens.dart';
@@ -120,6 +121,16 @@ class _AiScreenState extends State<AiScreen> {
                 if (!await ensureThirdPartyAiConsent(context) || !context.mounted) return;
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const AiInputScreen()));
               },
+            ),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            child: ListTile(
+              leading: Icon(Icons.forum_outlined, color: context.cs.primary),
+              title: const Text('Hỏi AI về chi tiêu'),
+              subtitle: const Text('"Tháng này tôi chi bao nhiêu cho Ăn uống?"'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiChatScreen())),
             ),
           ),
           SectionTitle('Gợi ý tối ưu chi tiêu',

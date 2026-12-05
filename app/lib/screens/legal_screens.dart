@@ -1054,7 +1054,7 @@ class _PrivacyAndDataScreenState extends State<PrivacyAndDataScreen> {
                 secondary: const Icon(Icons.auto_awesome_outlined),
                 title: const Text('Xử lý bằng AI bên thứ ba (Google Gemini)'),
                 subtitle: const Text(
-                  'Chỉ gửi câu nhập nhanh kèm tên danh mục/ví hoặc thống kê tổng hợp sang Google LLC (ngoài Việt Nam). '
+                  'Chỉ gửi câu nhập nhanh hoặc câu hỏi kèm tên danh mục/ví, hoặc thống kê tổng hợp sang Google LLC (ngoài Việt Nam). '
                   'Khi tắt, ứng dụng dùng bộ phân tích quy tắc nội bộ trên máy chủ.',
                 ),
                 value: aiOn,

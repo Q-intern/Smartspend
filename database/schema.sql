@@ -369,7 +369,7 @@ CREATE TABLE ai_usage (
   feature     VARCHAR(20) NOT NULL,
   call_count  INTEGER     NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, usage_date, feature),
-  CONSTRAINT chk_ai_feature CHECK (feature IN ('parse', 'analyze', 'phrase')),
+  CONSTRAINT chk_ai_feature CHECK (feature IN ('parse', 'analyze', 'phrase', 'chat')),
   CONSTRAINT chk_ai_count   CHECK (call_count >= 0)
 );
 
