@@ -84,8 +84,8 @@ Nếu Gradle báo lỗi "different roots" (code ở ổ D, Flutter ở ổ C): `
 ## 2. Kiểm thử
 
 ```bash
-# Server: chạy server trước, sau đó chạy lệnh dưới (62 test).
-# - test/api_test.dart: 42 ca kiểm thử API, gồm các ca bảo mật như IDOR, khóa đăng nhập, refresh token bị dùng lại,
+# Server: chạy server trước, sau đó chạy lệnh dưới (65 test).
+# - test/api_test.dart: 43 ca kiểm thử API, gồm các ca bảo mật như IDOR, khóa đăng nhập, refresh token bị dùng lại,
 #   tệp giả dạng ảnh, EXIF; PIN và khóa lũy tiến, quên PIN qua email mô phỏng, đồng ý chỉ-thêm, ví đa tiền tệ và chuyển tiền;
 #   quên/đổi mật khẩu, đổi email/SĐT, tải bản sao dữ liệu và xóa tài khoản; hỏi AI về chi tiêu.
 # - test/chat_intent_test.dart: hiểu câu hỏi theo quy tắc, loại bỏ kết quả AI lạ, tính kỳ so sánh (không cần server).
@@ -96,7 +96,7 @@ Nếu Gradle báo lỗi "different roots" (code ở ổ D, Flutter ở ổ C): `
 cd server
 dart test
 
-# App: 48 test đơn vị và giao diện (định dạng tiền, khóa PIN và mã hóa, xử lý ảnh, bàn phím PIN, đăng ký và đồng ý,
+# App: 49 test đơn vị và giao diện (định dạng tiền, khóa PIN và mã hóa, xử lý ảnh, bàn phím PIN, đăng ký và đồng ý,
 # luồng PIN, tab Tổng quan, ví và chuyển tiền, quên mật khẩu, đổi mật khẩu/email/SĐT, xóa tài khoản, màn hỏi AI...)
 cd app
 flutter test

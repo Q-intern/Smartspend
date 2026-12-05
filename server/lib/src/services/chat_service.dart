@@ -26,7 +26,7 @@ class ChatService {
   ];
   static const periods = [
     'today', 'yesterday', 'this_week', 'last_week', 'this_month', 'last_month',
-    'this_year', 'last_7_days', 'last_30_days',
+    'this_year', 'last_year', 'last_7_days', 'last_30_days', 'last_n_days',
   ];
 
   /// Câu hỏi mẫu hiện trên màn hình chat.
@@ -70,7 +70,12 @@ intent (chọn đúng một):
 - budget_status: ngân sách còn bao nhiêu, có vượt không
 - wallet_balance: số dư ví, còn bao nhiêu tiền trong ví
 - unknown: không thuộc các loại trên
-period: today, yesterday, this_week, last_week, this_month, last_month, this_year, last_7_days, last_30_days (mặc định this_month).
+period: today, yesterday, this_week, last_week, this_month, last_month, this_year, last_year, last_7_days, last_30_days, last_n_days (mặc định this_month).
+Khi người dùng nói "N ngày/tuần/tháng qua" (vd "20 ngày qua", "2 tuần gần đây") thì period = last_n_days và days = số ngày (tuần x7, tháng x30).
+"tiêu những gì", "chi vào đâu", "mua gì" là top_categories.
+Nếu có "previous" (tham số của câu hỏi trước) và câu mới là câu hỏi nối tiếp (vd "còn tháng trước thì sao?", "vậy ăn uống thì?",
+"so với tháng trước thế nào?"), thì giữ nguyên các tham số của câu trước mà câu mới không nhắc lại, chỉ thay phần được nhắc.
+Câu hỏi mới hoàn toàn thì bỏ qua "previous".
 category: tên danh mục đúng y như trong danh sách được cung cấp, hoặc chuỗi rỗng.
 wallet: tên ví đúng y như trong danh sách được cung cấp, hoặc chuỗi rỗng.
 keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không phải tên danh mục (vd "cà phê", "Grab"), tối đa 3 từ, hoặc chuỗi rỗng.
@@ -84,11 +89,12 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
       'category': {'type': 'STRING'},
       'wallet': {'type': 'STRING'},
       'keyword': {'type': 'STRING'},
+      'days': {'type': 'INTEGER'},
     },
     'required': ['intent', 'period'],
   };
 
-  Future<Map<String, dynamic>> ask(String userId, String question) async {
+  Future<Map<String, dynamic>> ask(String userId, String question, {Object? context}) async {
     final remaining = await ai.consume(userId, 'chat', config.aiChatPerDay);
     final cats = await db.q(
         'SELECT id::text AS id, name, type FROM categories WHERE user_id = @u AND NOT is_hidden ORDER BY name',
@@ -98,6 +104,7 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
         'WHERE user_id = @u AND NOT is_archived ORDER BY created_at',
         {'u': userId});
 
+    final ctx = sanitizeContext(context, cats, wallets);
     Map<String, dynamic>? q;
     var engine = 'basic';
     if (await ai.canUseThirdPartyAi(userId)) {
@@ -107,6 +114,15 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
           'question': question,
           'categories': cats.map((c) => c['name']).toList(),
           'wallets': wallets.map((w) => w['name']).toList(),
+          if (ctx != null)
+            'previous': {
+              'intent': ctx['intent'],
+              'period': ctx['period'],
+              'days': ctx['days'],
+              'category': (ctx['category'] as Map?)?['name'] ?? '',
+              'wallet': (ctx['wallet'] as Map?)?['name'] ?? '',
+              'keyword': ctx['keyword'] ?? '',
+            },
         },
         schema: _schema,
       );
@@ -115,13 +131,15 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
         engine = 'gemini';
       }
     }
-    q ??= basicIntent(question, cats, wallets);
+    q ??= mergeContext(basicIntent(question, cats, wallets), ctx);
     final answer = await _answer(userId, q, wallets);
     return {
       'engine': engine,
       'intent': q['intent'],
       'period': q['period'],
       'answer': answer,
+      // Câu không hiểu thì giữ ngữ cảnh cũ để câu hỏi tiếp theo vẫn nối được.
+      'context': contextOf(q) ?? contextOf(ctx ?? const {'intent': 'unknown'}),
       'remaining_today': remaining,
     };
   }
@@ -151,8 +169,78 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
       if (RegExp(r'^[a-z0-9 ]{2,30}$').hasMatch(k) && k.split(' ').length <= 3) keyword = k;
     }
     if (cat != null && cat['type'] == 'income' && intent == 'spend_total') intent = 'income_total';
-    return {'intent': intent, 'period': period, 'category': cat, 'wallet': wal, 'keyword': keyword};
+    final d = out['days'];
+    final days = d is num ? d.toInt() : null;
+    final okDays = days != null && days >= 1 && days <= 366;
+    return {
+      'intent': intent,
+      'period': period == 'last_n_days' && !okDays ? 'last_30_days' : period,
+      'days': okDays ? days : null,
+      'category': cat,
+      'wallet': wal,
+      'keyword': keyword,
+    };
   }
+
+  /// Kiểm tra ngữ cảnh app gửi lên (kết quả câu hỏi trước): chỉ nhận giá trị hợp lệ, danh mục/ví phải của chính người dùng.
+  static Map<String, dynamic>? sanitizeContext(
+      Object? raw, List<Map<String, dynamic>> cats, List<Map<String, dynamic>> wallets) {
+    if (raw is! Map) return null;
+    final intent = raw['intent'];
+    if (intent is! String || !intents.contains(intent) || intent == 'unknown') return null;
+    final period = periods.contains(raw['period']) ? raw['period'] as String : 'this_month';
+    final d = raw['days'];
+    final days = d is num && d >= 1 && d <= 366 ? d.toInt() : null;
+    Map<String, dynamic>? byId(List<Map<String, dynamic>> rows, Object? id) =>
+        id is String ? rows.where((r) => r['id'] == id).firstOrNull : null;
+    final kw = raw['keyword'];
+    return {
+      'intent': intent,
+      'period': period == 'last_n_days' && days == null ? 'last_30_days' : period,
+      'days': days,
+      'category': byId(cats, raw['category_id']),
+      'wallet': byId(wallets, raw['wallet_id']),
+      'keyword': kw is String && RegExp(r'^[a-z0-9 ]{2,30}$').hasMatch(kw) ? kw : null,
+    };
+  }
+
+  /// Ghép câu hỏi nối tiếp với câu trước: phần nào câu mới không nói rõ thì lấy từ câu trước.
+  static Map<String, dynamic> mergeContext(Map<String, dynamic> q, Map<String, dynamic>? ctx) {
+    final intentExplicit = q['intentExplicit'] != false;
+    if (ctx == null || !(q['followUp'] == true || !intentExplicit)) return q;
+    // Câu không nhận ra được gì (vd "thời tiết thế nào") thì không ghép, để trả lời là chưa hiểu.
+    final recognized = intentExplicit || q['periodExplicit'] == true ||
+        q['category'] != null || q['wallet'] != null || q['keyword'] != null;
+    if (!recognized) return q;
+    final out = Map<String, dynamic>.from(q);
+    if (!intentExplicit) out['intent'] = ctx['intent'];
+    if (q['periodExplicit'] != true) {
+      out['period'] = ctx['period'];
+      out['days'] = ctx['days'];
+    }
+    final hasFilter = q['category'] != null || q['wallet'] != null || q['keyword'] != null;
+    if (!hasFilter) {
+      out['category'] = ctx['category'];
+      out['wallet'] = ctx['wallet'];
+      out['keyword'] = ctx['keyword'];
+    }
+    final cat = out['category'] as Map<String, dynamic>?;
+    if (cat != null && cat['type'] == 'income' && out['intent'] == 'spend_total') out['intent'] = 'income_total';
+    if (cat != null && cat['type'] == 'expense' && out['intent'] == 'income_total') out['intent'] = 'spend_total';
+    return out;
+  }
+
+  /// Ngữ cảnh trả về cho app để gửi kèm câu hỏi sau (chỉ mã, không có số liệu).
+  static Map<String, dynamic>? contextOf(Map<String, dynamic> q) => q['intent'] == 'unknown'
+      ? null
+      : {
+          'intent': q['intent'],
+          'period': q['period'],
+          'days': q['days'],
+          'category_id': (q['category'] as Map?)?['id'],
+          'wallet_id': (q['wallet'] as Map?)?['id'],
+          'keyword': q['keyword'],
+        };
 
   static bool _has(String folded, String phrase) =>
       RegExp('(^|[^a-z0-9])${RegExp.escape(phrase)}([^a-z0-9]|\$)').hasMatch(folded);
@@ -167,8 +255,9 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
     // "so với tháng trước" chỉ mốc so sánh, không phải kỳ được hỏi: bỏ cụm này khi xác định kỳ.
     final tp = t.replaceAll(RegExp(r'so (voi|sanh voi) (hom|tuan|thang|nam) (truoc|roi|qua|kia)'), ' ');
     const periodWords = <String, List<String>>{
-      'last_7_days': ['7 ngay', 'bay ngay', 'mot tuan qua'],
-      'last_30_days': ['30 ngay', 'ba muoi ngay'],
+      'last_7_days': ['7 ngay', 'bay ngay', 'mot tuan qua', 'tuan qua', 'tuan vua qua', 'may ngay qua', 'may hom nay', 'gan day'],
+      'last_30_days': ['30 ngay', 'ba muoi ngay', 'thang qua', 'mot thang qua'],
+      'last_year': ['nam ngoai', 'nam truoc', 'nam roi'],
       'yesterday': ['hom qua'],
       'today': ['hom nay'],
       'last_week': ['tuan truoc', 'tuan roi'],
@@ -177,10 +266,24 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
       'this_year': ['nam nay', 'ca nam'],
       'this_month': ['thang nay'],
     };
-    for (final e in periodWords.entries) {
-      if (e.value.any((w) => _has(tp, w))) {
-        period = e.key;
-        break;
+    int? days;
+    var periodExplicit = false;
+    final m = RegExp(r'(\d{1,3}) (ngay|tuan|thang) (qua|truoc|vua qua|gan day|gan nhat|nay|vua roi)').firstMatch(tp);
+    if (m != null) {
+      final n = int.parse(m.group(1)!) * switch (m.group(2)) { 'tuan' => 7, 'thang' => 30, _ => 1 };
+      if (n >= 1 && n <= 366) {
+        period = 'last_n_days';
+        days = n;
+        periodExplicit = true;
+      }
+    }
+    if (days == null) {
+      for (final e in periodWords.entries) {
+        if (e.value.any((w) => _has(tp, w))) {
+          period = e.key;
+          periodExplicit = true;
+          break;
+        }
       }
     }
 
@@ -205,7 +308,8 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
       }
     }
 
-    final String intent;
+    String intent;
+    var intentExplicit = true;
     if (any(['ngan sach', 'vuot', 'han muc'])) {
       intent = 'budget_status';
     } else if (any(['so du', 'con bao nhieu tien', 'trong vi', 'tai san'])) {
@@ -216,19 +320,35 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
       intent = 'daily_average';
     } else if (any(['lon nhat', 'dat nhat', 'to nhat', 'khoan nao', 'mon nao'])) {
       intent = 'top_expenses';
-    } else if (any(['nhieu nhat', 'vao dau', 'cho viec gi', 'danh muc nao', 'top'])) {
+    } else if (any(['nhieu nhat', 'vao dau', 'cho viec gi', 'vao viec gi', 'danh muc nao', 'top', 'nhung gi', 'nhung khoan gi',
+        'tieu gi', 'chi gi', 'mua gi', 'xai gi', 'cai gi', 'chi vao', 'tieu vao', 'tien di dau'])) {
       intent = 'top_categories';
     } else if (any(['thu nhap', 'thu ve', 'luong', 'kiem duoc', 'nhan duoc', 'tong thu']) ||
         cat?['type'] == 'income') {
       intent = 'income_total';
-    } else if (any(['chi', 'tieu', 'het bao nhieu', 'ton', 'mat bao nhieu', 'tra bao nhieu', 'bao nhieu tien']) ||
-        cat != null ||
-        keyword != null) {
+    } else if (any(['chi', 'tieu', 'het bao nhieu', 'ton', 'mat bao nhieu', 'tra bao nhieu', 'bao nhieu tien'])) {
       intent = 'spend_total';
+    } else if (cat != null || keyword != null) {
+      intent = 'spend_total';
+      intentExplicit = false; // chỉ nhắc danh mục/món, chưa nói muốn hỏi gì
     } else {
       intent = 'unknown';
+      intentExplicit = false;
     }
-    return {'intent': intent, 'period': period, 'category': cat, 'wallet': wal, 'keyword': keyword};
+    // Câu hỏi nối tiếp: "còn tháng trước thì sao?", "vậy ăn uống thì?", "thế còn ví MoMo?"
+    final followUp = RegExp(r'^(con|the con|vay|vay con|the|con voi|con ve|con cho)\b').hasMatch(t) ||
+        RegExp(r'(thi sao|the nao|thi the nao|thi|sao|nhi|nua)\??$').hasMatch(t);
+    return {
+      'intent': intent,
+      'period': period,
+      'days': days,
+      'category': cat,
+      'wallet': wal,
+      'keyword': keyword,
+      'intentExplicit': intentExplicit,
+      'periodExplicit': periodExplicit,
+      'followUp': followUp,
+    };
   }
 
   // ---------------------------------------------------------------- kỳ thời gian
@@ -247,7 +367,7 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
 
   /// Khoảng [s, e) theo giờ địa phương của người dùng; [ln] là thời điểm hiện tại (giờ địa phương).
   static ({DateTime s, DateTime e, DateTime ps, DateTime pe, bool ongoing, String label, String prevLabel})
-      range(String period, DateTime ln) {
+      range(String period, DateTime ln, {int? days}) {
     final today = DateTime.utc(ln.year, ln.month, ln.day);
     const d1 = Duration(days: 1);
     late DateTime s, e, ps;
@@ -272,6 +392,13 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
       case 'last_7_days':
         s = today.subtract(const Duration(days: 6)); e = today.add(d1);
         ps = s.subtract(const Duration(days: 7)); prevLabel = '7 ngày trước đó';
+      case 'last_year':
+        s = DateTime.utc(ln.year - 1, 1, 1); e = DateTime.utc(ln.year, 1, 1);
+        ps = DateTime.utc(ln.year - 2, 1, 1); prevLabel = 'năm ${ln.year - 2}';
+      case 'last_n_days':
+        final n = (days ?? 30).clamp(1, 366);
+        s = today.subtract(Duration(days: n - 1)); e = today.add(d1);
+        ps = s.subtract(Duration(days: n)); prevLabel = '$n ngày trước đó';
       case 'last_30_days':
         s = today.subtract(const Duration(days: 29)); e = today.add(d1);
         ps = s.subtract(const Duration(days: 30)); prevLabel = '30 ngày trước đó';
@@ -282,12 +409,14 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
     label = switch (period) {
       'this_month' || 'last_month' => '${_periodLabel[period]} (${s.month}/${s.year})',
       'this_year' => 'Năm nay (${s.year})',
+      'last_year' => 'Năm ngoái (${s.year})',
+      'last_n_days' => '${(days ?? 30).clamp(1, 366)} ngày qua',
       _ => _periodLabel[period] ?? 'Tháng này',
     };
     // Kỳ chưa hết thì so với cùng số ngày đã trôi qua của kỳ trước (giống màn Báo cáo).
     final ongoing = ln.isBefore(e) && !ln.isBefore(s);
     final pe = ongoing ? ps.add(ln.difference(s)) : s;
-    if (ongoing && !['today', 'last_7_days', 'last_30_days'].contains(period)) prevLabel = 'cùng kỳ $prevLabel';
+    if (ongoing && !['today', 'last_7_days', 'last_30_days', 'last_n_days'].contains(period)) prevLabel = 'cùng kỳ $prevLabel';
     return (s: s, e: e, ps: ps, pe: pe.isAfter(s) ? s : pe, ongoing: ongoing, label: label, prevLabel: prevLabel);
   }
 
@@ -317,6 +446,24 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
     return (total: r!['total'] as int, n: r['n'] as int, approx: r['approx'] == true);
   }
 
+  /// Kỳ được hỏi không có dữ liệu: gợi ý dựa trên khoản gần nhất trước kỳ đó, hoặc ngày bắt đầu ghi chép.
+  Future<String> _emptyHint(Map<String, dynamic> p, DateTime periodEnd) async {
+    final noPeriod = _txBase.replaceFirst(
+        'AND t.occurred_at >= (@s::timestamp AT TIME ZONE @tz) AND t.occurred_at < (@e::timestamp AT TIME ZONE @tz)', '');
+    final verb = p['type'] == 'income' ? 'thu' : 'chi';
+    final before = await db.one(
+        "SELECT to_char(t.occurred_at AT TIME ZONE @tz, 'DD/MM/YYYY') AS d, $_vnd::bigint AS v $noPeriod "
+        'AND t.occurred_at < (@e::timestamp AT TIME ZONE @tz) ORDER BY t.occurred_at DESC LIMIT 1',
+        {...p, 'e': _ts(periodEnd)});
+    if (before != null) {
+      return ' Khoản $verb gần nhất trước đó là ngày ${before['d']} (${vnd(before['v'] as int)}), bạn thử hỏi kỳ dài hơn nhé.';
+    }
+    final first = await db.one(
+        "SELECT to_char(t.occurred_at AT TIME ZONE @tz, 'DD/MM/YYYY') AS d $noPeriod ORDER BY t.occurred_at LIMIT 1", p);
+    if (first != null) return ' Bạn bắt đầu ghi khoản $verb từ ngày ${first['d']}.';
+    return ' Bạn chưa ghi khoản $verb nào.';
+  }
+
   static String _keywordLabel(String k) {
     for (final e in itemKeywords.entries) {
       if (e.value.contains(k)) return e.key;
@@ -339,7 +486,7 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
         {'u': userId});
     final tz = ctx!['tz'] as String;
     final ln = ctx['ln'] as DateTime;
-    final r = range(q['period'] as String, ln);
+    final r = range(q['period'] as String, ln, days: q['days'] as int?);
     final cat = q['category'] as Map<String, dynamic>?;
     final wal = q['wallet'] as Map<String, dynamic>?;
     final kw = q['keyword'] as String?;
@@ -358,7 +505,7 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
       case 'income_total':
         final x = await _sum(p, r.s, r.e);
         final verb = type == 'income' ? 'thu' : 'chi';
-        if (x.n == 0) return '${r.label}, bạn chưa có khoản $verb nào$scopeTxt.';
+        if (x.n == 0) return '${r.label}, bạn chưa có khoản $verb nào$scopeTxt.${await _emptyHint(p, r.e)}';
         return '${r.label}, bạn đã $verb ${vnd(x.total)}$scopeTxt (${x.n} khoản)${x.approx ? approxNote : ''}.';
 
       case 'compare':
@@ -376,14 +523,23 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
             '${_txBase.replaceFirst('FROM transactions t', 'FROM transactions t LEFT JOIN categories c ON c.id = t.category_id')} '
             'GROUP BY 1 ORDER BY 2 DESC',
             {...p, 'c': null, 's': _ts(r.s), 'e': _ts(r.e)});
-        if (rows.isEmpty) return '${r.label}, bạn chưa có khoản chi nào$scopeTxt.';
+        if (rows.isEmpty) return '${r.label}, bạn chưa có khoản chi nào$scopeTxt.${await _emptyHint(p, r.e)}';
         final sum = rows.fold<int>(0, (a, x) => a + (x['total'] as int));
         final lines = [
           for (var i = 0; i < min(5, rows.length); i++)
             '${i + 1}. ${rows[i]['name']}: ${vnd(rows[i]['total'] as int)} '
                 '(${((rows[i]['total'] as int) * 100 / sum).round()}%)'
         ];
-        return '${r.label}, bạn chi tổng ${vnd(sum)}$scopeTxt, nhiều nhất cho:\n${lines.join('\n')}';
+        final big = await db.one(
+            "SELECT to_char(t.occurred_at AT TIME ZONE @tz, 'DD/MM') AS d, coalesce(c.name, '') AS cat, coalesce(t.note, '') AS note, $_vnd::bigint AS v "
+            '${_txBase.replaceFirst('FROM transactions t', 'FROM transactions t LEFT JOIN categories c ON c.id = t.category_id')} '
+            'ORDER BY v DESC, t.occurred_at DESC LIMIT 1',
+            {...p, 's': _ts(r.s), 'e': _ts(r.e)});
+        final bigTxt = big == null
+            ? ''
+            : '\nKhoản lớn nhất: ${big['d']} · ${big['cat']} · ${vnd(big['v'] as int)}'
+                '${(big['note'] as String).isEmpty ? '' : ' · ${big['note']}'}';
+        return '${r.label}, bạn chi tổng ${vnd(sum)}$scopeTxt, nhiều nhất cho:\n${lines.join('\n')}$bigTxt';
 
       case 'top_expenses':
         final rows = await db.q(
@@ -392,7 +548,7 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
             '${_txBase.replaceFirst('FROM transactions t', 'FROM transactions t LEFT JOIN categories c ON c.id = t.category_id')} '
             'ORDER BY v DESC, t.occurred_at DESC LIMIT 5',
             {...p, 's': _ts(r.s), 'e': _ts(r.e)});
-        if (rows.isEmpty) return '${r.label}, bạn chưa có khoản chi nào$scopeTxt.';
+        if (rows.isEmpty) return '${r.label}, bạn chưa có khoản chi nào$scopeTxt.${await _emptyHint(p, r.e)}';
         String short(String s) => s.length > 40 ? '${s.substring(0, 40)}…' : s;
         final lines = [
           for (var i = 0; i < rows.length; i++)
@@ -405,7 +561,7 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
         final x = await _sum(p, r.s, r.e);
         final today = DateTime.utc(ln.year, ln.month, ln.day);
         final days = r.ongoing ? today.difference(r.s).inDays + 1 : r.e.difference(r.s).inDays;
-        if (x.n == 0) return '${r.label}, bạn chưa có khoản chi nào$scopeTxt.';
+        if (x.n == 0) return '${r.label}, bạn chưa có khoản chi nào$scopeTxt.${await _emptyHint(p, r.e)}';
         return '${r.label}, ${r.ongoing ? 'tính đến hôm nay ' : ''}$days ngày, trung bình mỗi ngày bạn chi ${vnd(x.total ~/ max(1, days))}$scopeTxt '
             '(tổng ${vnd(x.total)})${x.approx ? approxNote : ''}.';
     }

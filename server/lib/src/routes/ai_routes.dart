@@ -65,7 +65,7 @@ class AiRoutes {
   Future<Response> _chat(Request req) async {
     final f = Fields(await readJson(req));
     final question = f.str('question', max: 300, label: 'Câu hỏi');
-    return jsonOk(await chat.ask(req.userId, question));
+    return jsonOk(await chat.ask(req.userId, question, context: f.body['context']));
   }
 
   Future<Response> _forecast(Request req) async {

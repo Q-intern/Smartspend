@@ -953,6 +953,31 @@ void main() {
       expect(t, contains('7.535.000đ'));
       t = await ask(a, 'Ngân sách còn bao nhiêu?');
       expect(t, contains('chưa đặt ngân sách'));
+      t = await ask(a, 't da tieu nhung gi trong 20 ngay qua');
+      expect(t, contains('20 ngày qua'));
+      expect(t, contains('Khoản lớn nhất'));
+      t = await ask(a, 'năm ngoái chi bao nhiêu');
+      expect(t, contains('bắt đầu ghi khoản chi từ ngày'), reason: 'kỳ trống thì gợi ý, không trả lời cụt');
+    });
+
+    test('hỏi tiếp theo ngữ cảnh: "còn tháng trước thì sao?" giữ danh mục của câu trước', () async {
+      final a = await Api.register();
+      final food = await catByName(a, 'Ăn uống');
+      final w = await cashWallet(a);
+      final now = DateTime.now();
+      final lastMonth = DateTime(now.year, now.month - 1, 10, 12);
+      await addTx(a, wallet: w['id'], cat: food['id'], amount: 70000, at: now);
+      await addTx(a, wallet: w['id'], cat: food['id'], amount: 230000, at: lastMonth);
+      await addTx(a, wallet: w['id'], cat: (await catByName(a, 'Đi lại'))['id'], amount: 500000, at: lastMonth);
+      var (s, b) = await a.post('/ai/chat', {'question': 'tháng này chi bao nhiêu cho ăn uống'});
+      expect(b['answer'], contains('70.000đ'));
+      (s, b) = await a.post('/ai/chat', {'question': 'còn tháng trước thì sao?', 'context': b['context']});
+      expect(s, 200);
+      expect(b['answer'], contains('230.000đ'), reason: 'chỉ tính Ăn uống, không gộp Đi lại');
+      expect(b['answer'], contains('Ăn uống'));
+      (s, b) = await a.post('/ai/chat', {'question': 'còn tháng trước thì sao?', 'context': {'intent': 'spend_total', 'category_id': uid()}});
+      expect(s, 200);
+      expect(b['answer'], contains('730.000đ'), reason: 'danh mục lạ trong ngữ cảnh bị bỏ qua');
     });
 
     test('câu không hiểu thì nói rõ; câu quá dài bị từ chối; đếm lượt hỏi', () async {

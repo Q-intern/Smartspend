@@ -27,6 +27,44 @@ void main() {
     expect(q('thời tiết hôm nay')['intent'], 'unknown');
   });
 
+  test('Kỳ tùy ý "N ngày/tuần/tháng qua", câu không dấu, hỏi "những gì"', () {
+    final a = q('t da tieu nhung gi trong 20 ngay qua');
+    expect(a, allOf(containsPair('intent', 'top_categories'), containsPair('period', 'last_n_days'), containsPair('days', 20)));
+    expect(q('2 tuần gần đây tôi chi bao nhiêu'), allOf(containsPair('period', 'last_n_days'), containsPair('days', 14)));
+    expect(q('3 tháng qua tiêu bao nhiêu')['days'], 90);
+    expect(q('năm ngoái chi bao nhiêu')['period'], 'last_year');
+    expect(q('mấy ngày gần đây mua gì'), allOf(containsPair('intent', 'top_categories'), containsPair('period', 'last_7_days')));
+    expect(q('999 ngày qua chi bao nhiêu')['period'], 'this_month', reason: 'quá 366 ngày thì bỏ');
+    final r = ChatService.range('last_n_days', DateTime.utc(2026, 12, 6, 10), days: 20);
+    expect(r.s, DateTime.utc(2026, 11, 17));
+    expect(r.e, DateTime.utc(2026, 12, 7));
+    expect(r.label, '20 ngày qua');
+    expect(ChatService.sanitize({'intent': 'spend_total', 'period': 'last_n_days', 'days': 5000}, cats, wallets)['period'], 'last_30_days');
+  });
+
+  test('Hiểu câu hỏi nối tiếp theo ngữ cảnh câu trước', () {
+    Map<String, dynamic> follow(String text, Map<String, dynamic> prev) =>
+        ChatService.mergeContext(q(text), ChatService.sanitizeContext(ChatService.contextOf(prev), cats, wallets));
+    final first = q('tháng này chi bao nhiêu cho ăn uống');
+    var r = follow('còn tháng trước thì sao?', first);
+    expect(r, allOf(containsPair('intent', 'spend_total'), containsPair('period', 'last_month')));
+    expect((r['category'] as Map)['name'], 'Ăn uống', reason: 'giữ danh mục của câu trước');
+    r = follow('vậy đi lại thì sao', r);
+    expect((r['category'] as Map)['name'], 'Đi lại');
+    expect(r['period'], 'last_month', reason: 'giữ kỳ của câu trước');
+    r = follow('so với tháng trước nữa thế nào', first);
+    expect(r['intent'], 'compare');
+    expect((r['category'] as Map)['name'], 'Ăn uống');
+    expect(follow('thời tiết thế nào', first)['intent'], 'unknown', reason: 'câu lạ không bị ghép vào câu trước');
+    r = follow('Số dư các ví', first);
+    expect(r['intent'], 'wallet_balance');
+    r = follow('tuần trước tiêu bao nhiêu', first);
+    expect(r['category'], isNull, reason: 'câu hỏi mới hoàn toàn thì không mang bộ lọc cũ');
+    expect(ChatService.sanitizeContext({'intent': 'spend_total', 'category_id': 'id-cua-nguoi-khac'}, cats, wallets)!['category'], isNull,
+        reason: 'ngữ cảnh chỉ nhận danh mục của chính người dùng');
+    expect(ChatService.sanitizeContext({'intent': 'drop'}, cats, wallets), isNull);
+  });
+
   test('Nhận danh mục, ví và từ khóa trong câu', () {
     expect((q('tháng này chi bao nhiêu cho ăn uống')['category'] as Map)['name'], 'Ăn uống');
     expect((q('tuần này tiêu bao nhiêu từ ví momo')['wallet'] as Map)['name'], 'MoMo');
