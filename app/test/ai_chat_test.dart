@@ -76,6 +76,8 @@ void main() {
     await tester.tap(find.byTooltip('Cuộc trò chuyện mới'));
     await tester.pumpAndSettle();
     expect(find.text('Gợi ý câu hỏi'), findsOneWidget);
+    await tester.ensureVisible(find.text('Số dư các ví'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Số dư các ví'));
     await tester.pumpAndSettle();
     expect(api.contexts.last, isNull);
@@ -92,6 +94,8 @@ void main() {
   testWidgets('Đang ẩn số tiền thì che số tiền trong câu trả lời', (tester) async {
     data.hideAmounts = true;
     await open(tester);
+    await tester.ensureVisible(find.text('Số dư các ví'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Số dư các ví'));
     await tester.pumpAndSettle();
     expect(find.textContaining('1.250.000đ'), findsNothing);

@@ -22,11 +22,11 @@ class ChatService {
 
   static const intents = [
     'spend_total', 'income_total', 'compare', 'top_categories', 'top_expenses',
-    'daily_average', 'budget_status', 'wallet_balance', 'unknown',
+    'daily_average', 'budget_status', 'wallet_balance', 'net', 'unknown',
   ];
   static const periods = [
     'today', 'yesterday', 'this_week', 'last_week', 'this_month', 'last_month',
-    'this_year', 'last_year', 'last_7_days', 'last_30_days', 'last_n_days',
+    'this_year', 'last_year', 'last_7_days', 'last_30_days', 'last_n_days', 'month', 'year',
   ];
 
   /// Câu hỏi mẫu hiện trên màn hình chat.
@@ -35,6 +35,7 @@ class ChatService {
     'So với tháng trước thế nào?',
     'Tôi tiêu nhiều nhất vào đâu?',
     'Khoản chi lớn nhất tuần này?',
+    'Tháng này tôi dư bao nhiêu?',
     'Ngân sách còn bao nhiêu?',
     'Số dư các ví',
   ];
@@ -69,8 +70,11 @@ intent (chọn đúng một):
 - daily_average: trung bình mỗi ngày tiêu bao nhiêu
 - budget_status: ngân sách còn bao nhiêu, có vượt không
 - wallet_balance: số dư ví, còn bao nhiêu tiền trong ví
+- net: thu trừ chi trong kỳ, dư bao nhiêu, tiết kiệm được không, lời hay lỗ
 - unknown: không thuộc các loại trên
 period: today, yesterday, this_week, last_week, this_month, last_month, this_year, last_year, last_7_days, last_30_days, last_n_days (mặc định this_month).
+Khi người dùng nói một tháng cụ thể ("tháng 10", "tháng 3/2025") thì period = month, month = số tháng, year = năm (không nói năm thì để 0).
+Khi người dùng nói một năm cụ thể ("năm 2025") thì period = year, year = năm.
 Khi người dùng nói "N ngày/tuần/tháng qua" (vd "20 ngày qua", "2 tuần gần đây") thì period = last_n_days và days = số ngày (tuần x7, tháng x30).
 "tiêu những gì", "chi vào đâu", "mua gì" là top_categories.
 Nếu có "previous" (tham số của câu hỏi trước) và câu mới là câu hỏi nối tiếp (vd "còn tháng trước thì sao?", "vậy ăn uống thì?",
@@ -90,6 +94,8 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
       'wallet': {'type': 'STRING'},
       'keyword': {'type': 'STRING'},
       'days': {'type': 'INTEGER'},
+      'month': {'type': 'INTEGER'},
+      'year': {'type': 'INTEGER'},
     },
     'required': ['intent', 'period'],
   };
@@ -119,6 +125,8 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
               'intent': ctx['intent'],
               'period': ctx['period'],
               'days': ctx['days'],
+              'month': ctx['month'],
+              'year': ctx['year'],
               'category': (ctx['category'] as Map?)?['name'] ?? '',
               'wallet': (ctx['wallet'] as Map?)?['name'] ?? '',
               'keyword': ctx['keyword'] ?? '',
@@ -132,6 +140,8 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
       }
     }
     q ??= mergeContext(basicIntent(question, cats, wallets), ctx);
+    // Chỉ nói kỳ (vd "hôm nay") mà không có câu trước để nối: hiểu là hỏi tổng chi của kỳ đó.
+    if (q['intent'] == 'unknown' && q['onlyPeriod'] == true) q = {...q, 'intent': 'spend_total'};
     final answer = await _answer(userId, q, wallets);
     return {
       'engine': engine,
@@ -172,15 +182,23 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
     final d = out['days'];
     final days = d is num ? d.toInt() : null;
     final okDays = days != null && days >= 1 && days <= 366;
+    final mo = _okMonth(out['month']), yr = _okYear(out['year']);
+    var per = period == 'last_n_days' && !okDays ? 'last_30_days' : period;
+    if ((per == 'month' && mo == null) || (per == 'year' && yr == null)) per = 'this_month';
     return {
       'intent': intent,
-      'period': period == 'last_n_days' && !okDays ? 'last_30_days' : period,
+      'period': per,
       'days': okDays ? days : null,
+      'month': mo,
+      'year': yr,
       'category': cat,
       'wallet': wal,
       'keyword': keyword,
     };
   }
+
+  static int? _okMonth(Object? v) => v is num && v >= 1 && v <= 12 ? v.toInt() : null;
+  static int? _okYear(Object? v) => v is num && v >= 2000 && v <= 2100 ? v.toInt() : null;
 
   /// Kiểm tra ngữ cảnh app gửi lên (kết quả câu hỏi trước): chỉ nhận giá trị hợp lệ, danh mục/ví phải của chính người dùng.
   static Map<String, dynamic>? sanitizeContext(
@@ -194,10 +212,15 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
     Map<String, dynamic>? byId(List<Map<String, dynamic>> rows, Object? id) =>
         id is String ? rows.where((r) => r['id'] == id).firstOrNull : null;
     final kw = raw['keyword'];
+    final mo = _okMonth(raw['month']), yr = _okYear(raw['year']);
+    var per = period == 'last_n_days' && days == null ? 'last_30_days' : period;
+    if ((per == 'month' && mo == null) || (per == 'year' && yr == null)) per = 'this_month';
     return {
       'intent': intent,
-      'period': period == 'last_n_days' && days == null ? 'last_30_days' : period,
+      'period': per,
       'days': days,
+      'month': mo,
+      'year': yr,
       'category': byId(cats, raw['category_id']),
       'wallet': byId(wallets, raw['wallet_id']),
       'keyword': kw is String && RegExp(r'^[a-z0-9 ]{2,30}$').hasMatch(kw) ? kw : null,
@@ -217,6 +240,8 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
     if (q['periodExplicit'] != true) {
       out['period'] = ctx['period'];
       out['days'] = ctx['days'];
+      out['month'] = ctx['month'];
+      out['year'] = ctx['year'];
     }
     final hasFilter = q['category'] != null || q['wallet'] != null || q['keyword'] != null;
     if (!hasFilter) {
@@ -237,10 +262,23 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
           'intent': q['intent'],
           'period': q['period'],
           'days': q['days'],
+          'month': q['month'],
+          'year': q['year'],
           'category_id': (q['category'] as Map?)?['id'],
           'wallet_id': (q['wallet'] as Map?)?['id'],
           'keyword': q['keyword'],
         };
+
+  /// Câu chỉ gồm kỳ thời gian và vài từ đệm (vd "hôm nay", "còn tuần này?").
+  static bool _onlyPeriod(String t) {
+    var x = t.replaceAll(RegExp(r'\d+'), ' ');
+    for (final w in ['hom nay', 'hom qua', 'tuan nay', 'tuan truoc', 'tuan qua', 'thang nay', 'thang truoc', 'thang qua', 'nam nay',
+      'nam ngoai', 'nam truoc', 'ngay qua', 'gan day', 'vua qua', 'thang', 'nam', 'ngay', 'tuan', 'con', 'the', 'thi', 'sao', 'nao',
+      'vay', 'toi', 't', 'minh', 'nhi', 'a', 'oi', 'roi', 'r', 'nua', 'trong', 'cua', 'ky']) {
+      x = x.replaceAll(RegExp('(^|[^a-z])${RegExp.escape(w)}(?=[^a-z]|\$)'), ' ');
+    }
+    return x.replaceAll(RegExp(r'[^a-z]'), '').isEmpty;
+  }
 
   static bool _has(String folded, String phrase) =>
       RegExp('(^|[^a-z0-9])${RegExp.escape(phrase)}([^a-z0-9]|\$)').hasMatch(folded);
@@ -253,7 +291,7 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
 
     var period = 'this_month';
     // "so với tháng trước" chỉ mốc so sánh, không phải kỳ được hỏi: bỏ cụm này khi xác định kỳ.
-    final tp = t.replaceAll(RegExp(r'so (voi|sanh voi) (hom|tuan|thang|nam) (truoc|roi|qua|kia)'), ' ');
+    final tp = t.replaceAll(RegExp(r'(so voi|so sanh voi|hon|voi|bang) (hom|tuan|thang|nam) (truoc|roi|qua|kia)'), ' ');
     const periodWords = <String, List<String>>{
       'last_7_days': ['7 ngay', 'bay ngay', 'mot tuan qua', 'tuan qua', 'tuan vua qua', 'may ngay qua', 'may hom nay', 'gan day'],
       'last_30_days': ['30 ngay', 'ba muoi ngay', 'thang qua', 'mot thang qua'],
@@ -277,7 +315,26 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
         periodExplicit = true;
       }
     }
+    int? month, year;
     if (days == null) {
+      final mm = RegExp(r'thang (\d{1,2})(?:(?: nam |/|-| )(\d{4}))?').firstMatch(tp);
+      final mon = mm == null ? null : int.parse(mm.group(1)!);
+      if (mon != null && mon >= 1 && mon <= 12) {
+        period = 'month';
+        month = mon;
+        year = mm!.group(2) == null ? null : _okYear(int.parse(mm.group(2)!));
+        periodExplicit = true;
+      } else {
+        final yy = RegExp(r'nam (\d{4})').firstMatch(tp);
+        final y = yy == null ? null : _okYear(int.parse(yy.group(1)!));
+        if (y != null) {
+          period = 'year';
+          year = y;
+          periodExplicit = true;
+        }
+      }
+    }
+    if (days == null && !periodExplicit) {
       for (final e in periodWords.entries) {
         if (e.value.any((w) => _has(tp, w))) {
           period = e.key;
@@ -312,7 +369,9 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
     var intentExplicit = true;
     if (any(['ngan sach', 'vuot', 'han muc'])) {
       intent = 'budget_status';
-    } else if (any(['so du', 'con bao nhieu tien', 'trong vi', 'tai san'])) {
+    } else if (any(['tiet kiem', 'du bao nhieu', 'con du', 'du ra', 'loi hay lo', 'lai hay lo', 'chenh lech', 'thu chi', 'thu va chi', 'am hay duong', 'bi am', 'lo khong', 'loi khong'])) {
+      intent = 'net';
+    } else if (any(['so du', 'con bao nhieu tien', 'trong vi', 'tai san']) || (wal != null && any(['con bao nhieu', 'con lai', 'con']))) {
       intent = 'wallet_balance';
     } else if (any(['so voi', 'so sanh', 'tang hay giam', 'tang khong', 'giam khong', 'nhieu hon', 'it hon'])) {
       intent = 'compare';
@@ -342,11 +401,14 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
       'intent': intent,
       'period': period,
       'days': days,
+      'month': month,
+      'year': year,
       'category': cat,
       'wallet': wal,
       'keyword': keyword,
       'intentExplicit': intentExplicit,
       'periodExplicit': periodExplicit,
+      'onlyPeriod': periodExplicit && _onlyPeriod(t),
       'followUp': followUp,
     };
   }
@@ -367,7 +429,7 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
 
   /// Khoảng [s, e) theo giờ địa phương của người dùng; [ln] là thời điểm hiện tại (giờ địa phương).
   static ({DateTime s, DateTime e, DateTime ps, DateTime pe, bool ongoing, String label, String prevLabel})
-      range(String period, DateTime ln, {int? days}) {
+      range(String period, DateTime ln, {int? days, int? month, int? year}) {
     final today = DateTime.utc(ln.year, ln.month, ln.day);
     const d1 = Duration(days: 1);
     late DateTime s, e, ps;
@@ -392,6 +454,16 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
       case 'last_7_days':
         s = today.subtract(const Duration(days: 6)); e = today.add(d1);
         ps = s.subtract(const Duration(days: 7)); prevLabel = '7 ngày trước đó';
+      case 'month':
+        final mo = (month ?? ln.month).clamp(1, 12);
+        // Không nói năm: lấy lần gần nhất không ở tương lai (tháng 10 hỏi vào tháng 2 là tháng 10 năm trước).
+        final y = year ?? (mo > ln.month ? ln.year - 1 : ln.year);
+        s = DateTime.utc(y, mo, 1); e = DateTime.utc(y, mo + 1, 1);
+        ps = DateTime.utc(y, mo - 1, 1); prevLabel = 'tháng ${ps.month}/${ps.year}';
+      case 'year':
+        final y = year ?? ln.year;
+        s = DateTime.utc(y, 1, 1); e = DateTime.utc(y + 1, 1, 1);
+        ps = DateTime.utc(y - 1, 1, 1); prevLabel = 'năm ${y - 1}';
       case 'last_year':
         s = DateTime.utc(ln.year - 1, 1, 1); e = DateTime.utc(ln.year, 1, 1);
         ps = DateTime.utc(ln.year - 2, 1, 1); prevLabel = 'năm ${ln.year - 2}';
@@ -410,6 +482,8 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
       'this_month' || 'last_month' => '${_periodLabel[period]} (${s.month}/${s.year})',
       'this_year' => 'Năm nay (${s.year})',
       'last_year' => 'Năm ngoái (${s.year})',
+      'month' => 'Tháng ${s.month}/${s.year}',
+      'year' => 'Năm ${s.year}',
       'last_n_days' => '${(days ?? 30).clamp(1, 366)} ngày qua',
       _ => _periodLabel[period] ?? 'Tháng này',
     };
@@ -476,9 +550,17 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
     if (intent == 'unknown') {
       return 'Mình chưa hiểu câu hỏi này. Mình trả lời được các câu về: tổng chi hoặc thu theo kỳ, '
           'danh mục hay ví; so sánh với kỳ trước; chi nhiều nhất vào đâu; khoản chi lớn nhất; '
-          'trung bình mỗi ngày; ngân sách còn lại; số dư các ví. Ví dụ: "Tháng này tôi chi bao nhiêu cho Ăn uống?"';
+          'trung bình mỗi ngày; thu trừ chi còn dư bao nhiêu; ngân sách còn lại; số dư các ví. Ví dụ: "Tháng này tôi chi bao nhiêu cho Ăn uống?"';
     }
-    if (intent == 'wallet_balance') return _walletAnswer(userId, wallets);
+    if (intent == 'wallet_balance') {
+      final w = q['wallet'] as Map<String, dynamic>?;
+      if (w != null) {
+        final cur = (w['currency'] as String?) ?? 'VND';
+        final bal = w['balance'] as int;
+        return 'Ví ${w['name']} hiện còn ${cur == 'VND' ? vnd(bal) : _foreign(bal, cur)}.';
+      }
+      return _walletAnswer(userId, wallets);
+    }
     if (intent == 'budget_status') return _budgetAnswer(userId);
 
     final ctx = await db.one(
@@ -486,7 +568,8 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
         {'u': userId});
     final tz = ctx!['tz'] as String;
     final ln = ctx['ln'] as DateTime;
-    final r = range(q['period'] as String, ln, days: q['days'] as int?);
+    final r = range(q['period'] as String, ln,
+        days: q['days'] as int?, month: q['month'] as int?, year: q['year'] as int?);
     final cat = q['category'] as Map<String, dynamic>?;
     final wal = q['wallet'] as Map<String, dynamic>?;
     final kw = q['keyword'] as String?;
@@ -556,6 +639,21 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
                 '${(rows[i]['note'] as String).isEmpty ? '' : ' · ${short(rows[i]['note'] as String)}'}'
         ];
         return '${r.label}, các khoản chi lớn nhất$scopeTxt:\n${lines.join('\n')}';
+
+      case 'net':
+        final inc = await _sum({...p, 'type': 'income', 'c': null, 'k': null}, r.s, r.e);
+        final exp = await _sum({...p, 'type': 'expense', 'c': null, 'k': null}, r.s, r.e);
+        final walTxt = wal == null ? '' : ' (ví ${wal['name']})';
+        if (inc.n == 0 && exp.n == 0) return '${r.label}$walTxt, bạn chưa có khoản thu chi nào.';
+        final net = inc.total - exp.total;
+        final head = '${r.label}$walTxt, bạn thu ${vnd(inc.total)}, chi ${vnd(exp.total)}';
+        final approx = inc.approx || exp.approx ? approxNote : '';
+        if (net > 0) {
+          final rate = inc.total == 0 ? '' : ', tức để dành được ${pct(net * 100 / inc.total)} thu nhập';
+          return '$head: còn dư ${vnd(net)}$rate$approx.';
+        }
+        if (net == 0) return '$head: vừa đủ, không dư không thiếu$approx.';
+        return '$head: chi nhiều hơn thu ${vnd(-net)}$approx. Bạn thử hỏi "Tôi tiêu nhiều nhất vào đâu?" để xem nên bớt khoản nào.';
 
       case 'daily_average':
         final x = await _sum(p, r.s, r.e);

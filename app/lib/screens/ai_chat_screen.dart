@@ -30,6 +30,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
     'So với tháng trước thế nào?',
     'Tôi tiêu nhiều nhất vào đâu?',
     'Khoản chi lớn nhất tuần này?',
+    'Tháng này tôi dư bao nhiêu?',
     'Ngân sách còn bao nhiêu?',
     'Số dư các ví',
   ];

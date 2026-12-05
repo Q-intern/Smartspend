@@ -65,6 +65,37 @@ void main() {
     expect(ChatService.sanitizeContext({'intent': 'drop'}, cats, wallets), isNull);
   });
 
+  test('Tháng, năm cụ thể; hỏi tiếp "thế tháng 10 thì sao"', () {
+    expect(q('tháng 10 tiêu bao nhiêu'), allOf(containsPair('period', 'month'), containsPair('month', 10)));
+    final y = q('tháng 3/2025 chi bao nhiêu');
+    expect(y, allOf(containsPair('month', 3), containsPair('year', 2025)));
+    expect(q('tháng 3 năm 2025 chi bao nhiêu')['year'], 2025);
+    expect(q('năm 2025 tiêu bao nhiêu'), allOf(containsPair('period', 'year'), containsPair('year', 2025)));
+    expect(q('3 tháng qua tiêu bao nhiêu')['period'], 'last_n_days', reason: 'không nhầm với tháng 3');
+    expect(q('tháng 13 tiêu bao nhiêu')['period'], 'this_month');
+    final first = q('thang nay t tieu nhung gi r');
+    final r = ChatService.mergeContext(q('the thang 10 thi sao'), ChatService.sanitizeContext(ChatService.contextOf(first), cats, wallets));
+    expect(r, allOf(containsPair('intent', 'top_categories'), containsPair('period', 'month'), containsPair('month', 10)));
+    final now = DateTime.utc(2026, 2, 6);
+    expect(ChatService.range('month', now, month: 10).s, DateTime.utc(2025, 10, 1), reason: 'tháng 10 hỏi vào tháng 2 là năm trước');
+    expect(ChatService.range('month', now, month: 1).s, DateTime.utc(2026, 1, 1));
+    expect(ChatService.range('month', DateTime.utc(2026, 12, 6), month: 10).label, 'Tháng 10/2026');
+    expect(ChatService.sanitize({'intent': 'spend_total', 'period': 'month', 'month': 99}, cats, wallets)['period'], 'this_month');
+  });
+
+  test('Thu trừ chi, số dư một ví, "nhiều hơn tháng trước"', () {
+    for (final t in ['tôi có tiết kiệm được không', 'tháng này dư bao nhiêu', 'tháng này lời hay lỗ']) {
+      expect(q(t)['intent'], 'net', reason: t);
+    }
+    final w = q('ví momo còn bao nhiêu');
+    expect(w['intent'], 'wallet_balance');
+    expect((w['wallet'] as Map)['name'], 'MoMo');
+    expect(q('chi tiêu tháng này nhiều hơn tháng trước không'), allOf(containsPair('intent', 'compare'), containsPair('period', 'this_month')));
+    expect(q('hôm nay'), allOf(containsPair('period', 'today'), containsPair('onlyPeriod', true)));
+    expect(q('còn tháng 10 thì sao?')['onlyPeriod'], isTrue);
+    expect(q('thời tiết hôm nay thế nào')['onlyPeriod'], isFalse);
+  });
+
   test('Nhận danh mục, ví và từ khóa trong câu', () {
     expect((q('tháng này chi bao nhiêu cho ăn uống')['category'] as Map)['name'], 'Ăn uống');
     expect((q('tuần này tiêu bao nhiêu từ ví momo')['wallet'] as Map)['name'], 'MoMo');
