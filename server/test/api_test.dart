@@ -914,6 +914,37 @@ void main() {
     });
   });
 
+  group('UC21 Đọc ảnh hóa đơn và ảnh chụp màn hình', () {
+    Future<(int, dynamic)> scan(Api a, List<int> bytes) async {
+      final res = await http.post(Uri.parse('$base/ai/scan'),
+          headers: {if (a.access != null) 'authorization': 'Bearer ${a.access}', 'content-type': 'application/octet-stream'},
+          body: bytes);
+      return (res.statusCode, jsonDecode(utf8.decode(res.bodyBytes)));
+    }
+
+    test('phải đăng nhập; chỉ nhận ảnh thật, tối đa 5 MB', () async {
+      final png = img.encodePng(img.Image(width: 40, height: 60));
+      expect((await scan(Api(), png)).$1, 401);
+      final a = await Api.register();
+      var (s, b) = await scan(a, utf8.encode('đây không phải ảnh'));
+      expect(s, 415);
+      expect(b['error']['code'], 'unsupported_type');
+      (s, b) = await scan(a, Uint8List(5 * 1024 * 1024 + 1));
+      expect(s, 413);
+    });
+
+    test('máy chủ chưa có AI: báo rõ để người dùng nhập tay, không trừ lượt', () async {
+      final a = await Api.register();
+      final png = img.encodePng(img.Image(width: 40, height: 60));
+      for (var i = 0; i < 2; i++) {
+        final (s, b) = await scan(a, png);
+        expect(s, 503, reason: '$b');
+        expect(b['error']['code'], 'ai_unavailable');
+        expect(b['error']['message'], contains('nhập tay'));
+      }
+    });
+  });
+
   group('UC20 Hỏi AI về chi tiêu', () {
     Future<String> ask(Api a, String q) async {
       final (s, b) = await a.post('/ai/chat', {'question': q});

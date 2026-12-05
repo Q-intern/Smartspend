@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/share_inbox.dart';
 import '../core/theme.dart';
 import '../state/app_data.dart';
 import '../state/session.dart';
@@ -9,6 +12,7 @@ import 'ai_screen.dart';
 import 'alerts_screen.dart';
 import 'budget_screens.dart';
 import 'overview_screen.dart';
+import 'scan_screen.dart';
 import 'transaction_screens.dart';
 import 'tx_form_screen.dart';
 import 'wallet_screens.dart';
@@ -50,10 +54,25 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
     _session = context.read<Session>()..addListener(_checkLink);
+    // UC21: ảnh chia sẻ từ app khác (Grab, Shopee, ngân hàng...) -> AI đọc ảnh.
+    WidgetsBinding.instance.addPostFrameCallback((_) => ShareInbox.instance.attach(_onSharedImage));
+  }
+
+  /// Ảnh chia sẻ tới lúc đang khóa PIN: giữ lại, mở khóa xong mới mở màn đọc ảnh (không gửi ảnh đi khi chưa mở khóa).
+  Uint8List? _sharedWaiting;
+
+  void _onSharedImage(Uint8List image) {
+    if (!mounted) return;
+    if (_session.status != SessionStatus.ready) {
+      _sharedWaiting = image;
+      return;
+    }
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ScanImageScreen(image: image)));
   }
 
   @override
   void dispose() {
+    ShareInbox.instance.detach(_onSharedImage);
     _hideCtrl.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _session.removeListener(_checkLink);
@@ -136,6 +155,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
   }
 
   void _checkLink() {
+    final waiting = _sharedWaiting;
+    if (waiting != null && _session.status == SessionStatus.ready && mounted) {
+      _sharedWaiting = null;
+      _onSharedImage(waiting);
+    }
     final s = context.read<Session>();
     final link = s.pendingLink;
     if (link == null || s.status != SessionStatus.ready || !mounted) return;

@@ -10,6 +10,7 @@ import '../core/images.dart';
 import '../models/models.dart';
 import '../widgets/common.dart';
 import 'ai_input_screen.dart';
+import 'scan_screen.dart';
 
 /// Màn hình chụp nhanh phong cách "Locket" (UC06.1): khung vuông bo góc, nút chụp tròn,
 /// đèn flash, đổi camera trước/sau, chuyển khung dọc 3:4 cho hóa đơn dài, chọn từ thư viện.
@@ -18,7 +19,9 @@ import 'ai_input_screen.dart';
 class CameraScreen extends StatefulWidget {
   final bool quickInput;
   final int maxCount;
-  const CameraScreen({super.key, this.quickInput = false, this.maxCount = 3});
+  /// UC21: chụp hoặc chọn một ảnh hóa đơn/ảnh chụp màn hình rồi để AI đọc. Mặc định khung dọc 3:4.
+  final bool scan;
+  const CameraScreen({super.key, this.quickInput = false, this.maxCount = 3, this.scan = false});
   @override
   State<CameraScreen> createState() => _CameraScreenState();
 }
@@ -28,7 +31,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   List<CameraDescription> _cams = [];
   int _camIndex = 0;
   FlashMode _flash = FlashMode.off;
-  bool _tall = false; // false = vuông 1:1, true = dọc 3:4
+  late bool _tall = widget.scan; // false = vuông 1:1, true = dọc 3:4
   String? _camError;
   Uint8List? _shot; // ảnh vừa chụp, chờ "Dùng ảnh"
   bool _busy = false;
@@ -130,7 +133,8 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   }
 
   Future<void> _pickGallery() async {
-    final remain = widget.quickInput ? 1 : widget.maxCount - _taken.length;
+    final single = widget.quickInput || widget.scan;
+    final remain = single ? 1 : widget.maxCount - _taken.length;
     if (remain <= 0) return;
     setState(() => _busy = true);
     try {
@@ -148,13 +152,13 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
           if (mounted) showInfo(context, 'Ảnh vượt quá 5 MB');
           continue;
         }
-        if (widget.quickInput) {
+        if (single) {
           setState(() => _shot = img);
           return;
         }
         _taken.add(img);
       }
-      if (!widget.quickInput && _taken.isNotEmpty && mounted) Navigator.pop(context, _taken);
+      if (!single && _taken.isNotEmpty && mounted) Navigator.pop(context, _taken);
     } catch (_) {
       if (mounted) showInfo(context, 'Không mở được thư viện ảnh');
     } finally {
@@ -235,7 +239,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: Text(widget.quickInput ? 'Chụp trước, nhập sau' : 'Chụp ảnh giao dịch',
+        title: Text(widget.scan ? 'Quét hóa đơn, ảnh chụp màn hình' : widget.quickInput ? 'Chụp trước, nhập sau' : 'Chụp ảnh giao dịch',
             style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
         actions: [
           if (!widget.quickInput && _taken.isNotEmpty)
@@ -304,12 +308,43 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     ]);
   }
 
+  void _scanShot() => Navigator.pushReplacement(
+      context, MaterialPageRoute(builder: (_) => ScanImageScreen(image: _shot!, prepared: true)));
+
   Widget _review() {
+    final scanBtn = FilledButton.icon(
+      key: const ValueKey('camera_scan_btn'),
+      style: FilledButton.styleFrom(backgroundColor: const Color(0xFFF2C94C), foregroundColor: Colors.black),
+      onPressed: _busy ? null : _scanShot,
+      icon: const Icon(Icons.document_scanner_outlined),
+      label: const Text('AI đọc ảnh này'),
+    );
+    if (widget.scan) {
+      return Row(children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white38)),
+            onPressed: () {
+              setState(() => _shot = null);
+              if (_ctl == null) _start();
+            },
+            icon: const Icon(Icons.refresh),
+            label: const Text('Chụp lại'),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(child: scanBtn),
+      ]);
+    }
     if (widget.quickInput) {
       return Column(children: [
+        SizedBox(width: double.infinity, child: scanBtn),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 10),
+          child: Text('hoặc tự gõ một câu', style: TextStyle(color: Colors.white54, fontSize: 12.5)),
+        ),
         TextField(
           controller: _text,
-          autofocus: true,
           maxLength: 300,
           style: const TextStyle(color: Colors.white, fontSize: 17),
           textInputAction: TextInputAction.send,

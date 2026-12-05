@@ -84,10 +84,11 @@ Nếu Gradle báo lỗi "different roots" (code ở ổ D, Flutter ở ổ C): `
 ## 2. Kiểm thử
 
 ```bash
-# Server: chạy server trước, sau đó chạy lệnh dưới (71 test).
-# - test/api_test.dart: 43 ca kiểm thử API, gồm các ca bảo mật như IDOR, khóa đăng nhập, refresh token bị dùng lại,
+# Server: chạy server trước, sau đó chạy lệnh dưới (79 test).
+# - test/api_test.dart: 45 ca kiểm thử API, gồm các ca bảo mật như IDOR, khóa đăng nhập, refresh token bị dùng lại,
 #   tệp giả dạng ảnh, EXIF; PIN và khóa lũy tiến, quên PIN qua email mô phỏng, đồng ý chỉ-thêm, ví đa tiền tệ và chuyển tiền;
-#   quên/đổi mật khẩu, đổi email/SĐT, tải bản sao dữ liệu và xóa tài khoản; hỏi AI về chi tiêu.
+#   quên/đổi mật khẩu, đổi email/SĐT, tải bản sao dữ liệu và xóa tài khoản; hỏi AI về chi tiêu; AI đọc ảnh (chặn tệp lạ, báo khi chưa có AI).
+# - test/scan_test.dart: kiểm tra kết quả AI đọc ảnh (tổng lệch, khoản thiếu tiền, ảnh không phải giao dịch) và gửi ảnh kèm yêu cầu Gemini.
 # - test/gemini_relay_test.dart: Google chặn theo vị trí máy chủ thì gọi Gemini qua Apps Script (giả lập).
 # - test/chat_intent_test.dart: hiểu câu hỏi theo quy tắc, loại bỏ kết quả AI lạ, tính kỳ so sánh (không cần server).
 # - test/pin_policy_test.dart: bảng thời gian khóa PIN lũy tiến, định dạng PIN, che email (không cần server).
@@ -97,8 +98,8 @@ Nếu Gradle báo lỗi "different roots" (code ở ổ D, Flutter ở ổ C): `
 cd server
 dart test
 
-# App: 49 test đơn vị và giao diện (định dạng tiền, khóa PIN và mã hóa, xử lý ảnh, bàn phím PIN, đăng ký và đồng ý,
-# luồng PIN, tab Tổng quan, ví và chuyển tiền, quên mật khẩu, đổi mật khẩu/email/SĐT, xóa tài khoản, màn hỏi AI...)
+# App: 54 test đơn vị và giao diện (định dạng tiền, khóa PIN và mã hóa, xử lý ảnh, bàn phím PIN, đăng ký và đồng ý,
+# luồng PIN, tab Tổng quan, ví và chuyển tiền, quên mật khẩu, đổi mật khẩu/email/SĐT, xóa tài khoản, màn hỏi AI, màn AI đọc ảnh và nhận ảnh chia sẻ...)
 cd app
 flutter test
 ```
@@ -125,7 +126,7 @@ Lưu ý về gói miễn phí: Google có thể dùng dữ liệu của gói mi�
 - Khi demo với gói miễn phí, chỉ dùng **dữ liệu mẫu**.
 - Khi phát hành thật, phải dùng gói trả phí, vì gói này không dùng dữ liệu để huấn luyện.
 
-Khi có key, AI được dùng cho 3 việc: đọc câu nhập (giới hạn `AI_PARSE_PER_DAY`), phân tích gợi ý (`AI_ANALYZE_PER_DAY`) và viết câu cảnh báo dự báo/chi bất thường (`AI_PHRASE_PER_DAY`, hết lượt thì dùng câu mẫu).
+Khi có key, AI được dùng cho 5 việc: đọc câu nhập (giới hạn `AI_PARSE_PER_DAY`), hiểu câu hỏi về chi tiêu (`AI_CHAT_PER_DAY`), đọc ảnh hóa đơn và ảnh chụp màn hình (`AI_SCAN_PER_DAY`, chỉ chạy khi có AI), phân tích gợi ý (`AI_ANALYZE_PER_DAY`) và viết câu cảnh báo dự báo/chi bất thường (`AI_PHRASE_PER_DAY`, hết lượt thì dùng câu mẫu).
 
 Có thể đổi model bằng biến `GEMINI_MODEL`. Mặc định là `gemini-3.5-flash-lite` (dòng Flash-Lite: nhỏ, rẻ, gói miễn phí cho nhiều lượt hơn, đủ dùng cho các việc của app). Nếu Google đổi tên model, xem tên mới trong Google AI Studio hoặc tại https://ai.google.dev/gemini-api/docs/models.
 
@@ -193,6 +194,7 @@ Một số tính năng cần lưu ý khi thử:
 | UC11 Nhập bằng câu, "chụp trước, nhập sau" | `screens/ai_input_screen.dart`, `screens/camera_screen.dart` |
 | UC12, UC13 | `screens/ai_screen.dart` |
 | UC20 | `screens/ai_chat_screen.dart`, `server/lib/src/services/chat_service.dart` |
+| UC21 | `screens/scan_screen.dart`, `screens/camera_screen.dart` (chế độ quét), `core/share_inbox.dart` + `MainActivity.kt` (nhận ảnh chia sẻ), `server/lib/src/services/ai_service.dart` (`scan`) |
 | UC14 | `screens/overview_screen.dart`, `screens/report_screen.dart` |
 
 ### Quản lý trạng thái

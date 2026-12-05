@@ -10,7 +10,7 @@ Khi có lỗi, server trả về dạng: `{"error": {"code": "...", "message": "
 |---|---|
 | 400 | Dữ liệu không hợp lệ |
 | 401 | Chưa đăng nhập hoặc token hết hạn |
-| 403 | Không được phép (chưa qua bước PIN, hoặc chưa bật thông báo đẩy) |
+| 403 | Không được phép (chưa qua bước PIN, chưa bật thông báo đẩy hoặc chưa đồng ý AI bên thứ ba) |
 | 404 | Không tìm thấy, hoặc dữ liệu thuộc người khác |
 | 409 | Trùng lặp hoặc xung đột |
 | 413 | Dữ liệu quá lớn |
@@ -18,7 +18,8 @@ Khi có lỗi, server trả về dạng: `{"error": {"code": "...", "message": "
 | 423 | Mã PIN bị khóa hẳn, phải đặt lại qua email |
 | 429 | Gọi quá nhiều lần |
 | 500 | Lỗi máy chủ |
-| 502 | Lỗi dịch vụ bên ngoài (kho ảnh) |
+| 502 | Lỗi dịch vụ bên ngoài (kho ảnh, AI) |
+| 503 | Máy chủ chưa cấu hình dịch vụ cần dùng (AI đọc ảnh) |
 
 ## Tài khoản, Mã PIN bắt buộc và Bằng chứng đồng ý (UC01, UC02, Phần B & Phần A)
 | Phương thức | Đường dẫn | Mô tả |
@@ -104,6 +105,7 @@ Khi có lỗi, server trả về dạng: `{"error": {"code": "...", "message": "
 | PATCH | /ai/insights/:id | `{status: acted/dismissed}` |
 | GET | /ai/forecast | Dự báo cuối kỳ cho từng ngân sách. Cần ít nhất 2 tuần dữ liệu (`enough_data`); kỳ ngân sách mới bắt đầu dưới 3 ngày thì `too_early: true`. Khi chưa đủ điều kiện, `projected_total` và `projected_hit_at` là null, `will_exceed` là false. |
 | POST | /ai/chat | Hỏi AI về chi tiêu (UC20). `{question, context?}` (question 1–300 ký tự) trả về `{engine: gemini/basic, intent, period, answer, context, remaining_today}`. `context` là ngữ cảnh câu vừa hỏi (`intent, period, days, category_id, wallet_id, keyword`); app gửi lại cùng câu sau để hỏi tiếp kiểu "còn tháng trước thì sao?". Server kiểm tra lại context (danh mục, ví phải của người dùng). AI chỉ chọn `intent` (spend_total, income_total, compare, top_categories, top_expenses, daily_average, by_day, list_transactions, net, budget_status, wallet_balance, unknown) và tham số (kỳ: today, yesterday, this_week, last_week, this_month, last_month, this_year, last_year, last_7_days, last_30_days, last_n_days kèm `days` 1–366, month kèm `month` 1–12 và `year` tùy chọn, year kèm `year`; danh mục, ví, từ khóa ghi chú); server tự tính số liệu và ghép `answer`. Kỳ không có dữ liệu thì `answer` cho biết khoản gần nhất trước kỳ đó hoặc ngày bắt đầu ghi chép. Không lưu câu hỏi. Tối đa `AI_CHAT_PER_DAY` câu mỗi ngày (mặc định 30), hết lượt trả 429 `ai_limit`. |
+| POST | /ai/scan | AI đọc ảnh hóa đơn hoặc ảnh chụp màn hình (Grab, Shopee, MoMo, chuyển khoản...) thành bản nháp giao dịch (UC21). Thân yêu cầu là **byte ảnh** (`application/octet-stream`, JPEG/PNG/WebP, tối đa 5 MB). Server kiểm tra chữ ký tệp, mã hóa lại JPEG (xóa EXIF/GPS, cạnh dài tối đa 1600 px) rồi gửi kèm danh sách tên danh mục/ví cho Gemini. Trả về `{engine: gemini, kind: receipt/payment/income/other, merchant, total, items:[{type, amount, category_id, wallet_id, occurred_at, note, missing}], warnings, remaining_today}`. Hóa đơn nhiều món được gộp theo danh mục, tối đa 8 khoản; ví đọc được ở một khoản dùng cho các khoản còn lại; tổng các khoản lệch tổng trên ảnh thì có cảnh báo. Không lưu ảnh, không lưu kết quả; app cho sửa rồi mới gọi `POST /transactions`. Chỉ chạy khi máy chủ có Gemini (không có thì 503 `ai_unavailable`) và người dùng đã đồng ý AI bên thứ ba (không thì 403 `ai_consent_required`). Tối đa `AI_SCAN_PER_DAY` ảnh mỗi ngày (mặc định 15). |
 
 ## Báo cáo (UC14)
 | Phương thức | Đường dẫn | Mô tả |
@@ -157,6 +159,7 @@ Sinh tự động từ code server (`ApiError` trong `server/lib`). Cột "Thôn
 | 401 | `token_expired` | Phiên đăng nhập đã hết hạn |
 | 401 | `unauthorized` | Phiên đăng nhập không hợp lệ |
 | 403 | `pin_required` | Vui lòng hoàn tất xác thực mã PIN trước khi truy cập dữ liệu |
+| 403 | `ai_consent_required` | Cần bật "Xử lý bằng AI bên thứ ba" trong Cài đặt → Quyền riêng tư và dữ liệu để AI đọc ảnh. |
 | 403 | `push_consent_required` | Thông báo đẩy đang tắt trong mục Quyền riêng tư và dữ liệu. |
 | 404 | `not_found` | Không tìm thấy dữ liệu hoặc dữ liệu không thuộc người dùng |
 | 409 | `attachment_limit` | Mỗi giao dịch chỉ được đính kèm tối đa 3 ảnh |
@@ -174,11 +177,13 @@ Sinh tự động từ code server (`ApiError` trong `server/lib`). Cột "Thôn
 | 413 | `too_large` | Dữ liệu gửi lên quá lớn |
 | 415 | `unsupported_type` | Chỉ nhận ảnh JPEG, PNG hoặc WebP |
 | 423 | `pin_reset_required` | Bạn đã nhập sai mã PIN 10 lần liên tiếp. Phiên đăng nhập đã bị hủy — vui lòng chọn "Quên mã PIN?" để xác minh email. |
-| 429 | `ai_limit` | Đã dùng hết lượt AI trong ngày cho chức năng này (đọc câu, phân tích hoặc viết cảnh báo) |
+| 429 | `ai_limit` | Đã dùng hết lượt AI trong ngày cho chức năng này (đọc câu, đọc ảnh, hỏi đáp, phân tích hoặc viết cảnh báo) |
 | 429 | `code_exhausted` | Bạn đã nhập sai mã xác minh 5 lần. Vui lòng yêu cầu gửi mã mới. |
 | 429 | `login_locked` | Đăng nhập sai quá nhiều lần, tạm khóa 15 phút |
 | 429 | `pin_locked` | Nhập sai mã PIN nhiều lần, tạm khóa theo thời gian tăng dần |
 | 429 | `rate_limited` | Bạn thao tác quá nhanh, vui lòng thử lại sau |
 | 429 | `reset_code_exhausted` | Bạn đã nhập sai mã xác minh 5 lần. Vui lòng yêu cầu gửi mã mới. |
 | 500 | `server_error` | Lỗi máy chủ, vui lòng thử lại |
+| 502 | `ai_failed` | AI chưa đọc được ảnh này. Thử lại sau ít phút hoặc nhập tay. |
 | 502 | `storage_error` | Máy chủ chưa lưu được ảnh (lỗi kho ảnh). Ảnh vẫn được giữ trên máy để thử lại sau. |
+| 503 | `ai_unavailable` | Máy chủ chưa cấu hình AI nên chưa đọc được ảnh. Hãy nhập tay. |

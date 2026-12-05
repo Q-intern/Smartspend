@@ -832,15 +832,20 @@ class _ConsentGateScreenState extends State<ConsentGateScreen> {
 
 /// Hộp thoại xin sự đồng ý riêng lần đầu trước khi sử dụng tính năng gửi dữ liệu sang AI bên thứ ba (A4-c).
 /// Trả về `true` nếu người dùng đã đồng ý (hoặc vừa bấm "Đồng ý và dùng"), `false` nếu chọn "Không dùng".
-Future<bool> ensureThirdPartyAiConsent(BuildContext context) async {
+/// [requireCurrentText]: tính năng gửi thêm loại dữ liệu mới (ảnh, UC21) thì lần đồng ý gần nhất phải đúng
+/// nội dung hiện hành (so mã băm); đồng ý theo nội dung cũ thì hỏi lại một lần.
+Future<bool> ensureThirdPartyAiConsent(BuildContext context, {bool requireCurrentText = false}) async {
   final d = context.read<AppData>();
-  if (d.settings['ai_third_party_enabled'] == true) return true;
+  final enabled = d.settings['ai_third_party_enabled'] == true;
+  if (enabled && !requireCurrentText) return true;
+  final last = (d.me?['consents'] as Map?)?['third_party_ai'];
+  if (enabled && last is Map && last['granted'] == true && last['doc_sha256'] == LegalConfig.aiConsentDocSha256) return true;
 
   final chosen = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
       icon: const Icon(Icons.auto_awesome_outlined),
-      title: const Text('Đồng ý sử dụng AI bên thứ ba?'),
+      title: Text(enabled ? 'Nội dung đồng ý AI đã cập nhật' : 'Đồng ý sử dụng AI bên thứ ba?'),
       content: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -894,6 +899,16 @@ Future<bool> ensureThirdPartyAiConsent(BuildContext context) async {
       'source': 'ai_prompt',
     });
     d.applyLocalSetting('ai_third_party_enabled', true);
+    final me = d.me;
+    if (me != null) {
+      d.applyUpdatedMe({
+        ...me,
+        'consents': {
+          ...?(me['consents'] as Map?)?.cast<String, dynamic>(),
+          'third_party_ai': {'purpose': 'third_party_ai', 'granted': true, 'doc_sha256': LegalConfig.aiConsentDocSha256},
+        },
+      });
+    }
     return true;
   } catch (e) {
     if (context.mounted) showError(context, e);

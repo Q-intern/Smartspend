@@ -181,9 +181,9 @@ END \$\$
     'ALTER TABLE pin_reset_tokens ENABLE ROW LEVEL SECURITY',
     'ALTER TABLE user_consents ENABLE ROW LEVEL SECURITY',
     'ALTER TABLE verification_codes ENABLE ROW LEVEL SECURITY',
-    // Hỏi AI về chi tiêu (06/12): thêm loại lượt 'chat' vào bảng đếm lượt AI.
+    // Hỏi AI về chi tiêu và đọc ảnh hóa đơn (06/12): thêm loại lượt 'chat', 'scan' vào bảng đếm lượt AI.
     'ALTER TABLE ai_usage DROP CONSTRAINT IF EXISTS chk_ai_feature',
-    "ALTER TABLE ai_usage ADD CONSTRAINT chk_ai_feature CHECK (feature IN ('parse', 'analyze', 'phrase', 'chat'))",
+    "ALTER TABLE ai_usage ADD CONSTRAINT chk_ai_feature CHECK (feature IN ('parse', 'analyze', 'phrase', 'chat', 'scan'))",
     // Mã thiết bị của người chưa đồng ý nhận thông báo đẩy (sót lại từ bản cũ) không được giữ lại.
     'DELETE FROM device_tokens d USING user_settings s WHERE s.user_id = d.user_id AND NOT s.push_notifications_enabled',
   ];

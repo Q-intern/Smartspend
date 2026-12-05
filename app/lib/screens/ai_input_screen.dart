@@ -87,7 +87,11 @@ class AiPreviewScreen extends StatefulWidget {
   final List<Uint8List>? images; // ảnh từ "chụp trước, nhập sau" gắn vào giao dịch đầu tiên
   final String? engine;
   final dynamic remaining;
-  const AiPreviewScreen({super.key, required this.drafts, this.images, this.engine, this.remaining});
+  /// UC21: dòng tóm tắt ảnh (cửa hàng · tổng tiền) và các cảnh báo kiểm tra của server.
+  final String? heading;
+  final List<String> warnings;
+  const AiPreviewScreen(
+      {super.key, required this.drafts, this.images, this.engine, this.remaining, this.heading, this.warnings = const []});
   @override
   State<AiPreviewScreen> createState() => _AiPreviewScreenState();
 }
@@ -131,6 +135,20 @@ class _AiPreviewScreenState extends State<AiPreviewScreen> {
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
             children: [
+          if (widget.heading != null && widget.heading!.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(widget.heading!, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+            ),
+          for (final w in widget.warnings)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(Icons.warning_amber_rounded, size: 18, color: context.warnColor),
+                const SizedBox(width: 6),
+                Expanded(child: Text(w, style: TextStyle(color: context.warnColor, fontSize: 13))),
+              ]),
+            ),
           if (widget.engine == 'basic')
             Padding(
               padding: const EdgeInsets.only(bottom: 8),

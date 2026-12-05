@@ -58,11 +58,13 @@ class GeminiClient {
       status == 400 && body.contains('FAILED_PRECONDITION') && body.contains('location');
 
   /// Trả về JSON đã giải mã, hoặc null nếu lỗi (server sẽ dùng bộ dự phòng).
+  /// [jpegImage]: ảnh kèm theo (UC21), gửi dạng inline_data cùng yêu cầu, không lưu ở đâu cả.
   Future<Map<String, dynamic>?> generateJson({
     required String systemInstruction,
     required Object input,
     required Map<String, dynamic> schema,
     Duration timeout = const Duration(seconds: 20),
+    List<int>? jpegImage,
   }) async {
     if (!enabled) return null;
     Map<String, dynamic> body(bool withSchema) => {
@@ -75,6 +77,10 @@ class GeminiClient {
             {
               'role': 'user',
               'parts': [
+                if (jpegImage != null)
+                  {
+                    'inline_data': {'mime_type': 'image/jpeg', 'data': base64Encode(jpegImage)}
+                  },
                 {'text': jsonEncode(input)}
               ]
             }

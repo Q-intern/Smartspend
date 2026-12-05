@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:shelf/shelf.dart';
 
@@ -63,6 +64,18 @@ Future<Map<String, dynamic>> readJson(Request req) async {
     if (v is Map<String, dynamic>) return v;
   } catch (_) {}
   throw ApiError.badRequest('Dữ liệu JSON không hợp lệ');
+}
+
+/// Đọc thân yêu cầu dạng byte (ảnh), dừng ngay khi vượt [max].
+Future<Uint8List> readBytesLimited(Request req, int max, {String message = 'Ảnh vượt quá 5 MB'}) async {
+  final len = req.contentLength;
+  if (len != null && len > max) throw ApiError(413, 'too_large', message);
+  final b = BytesBuilder(copy: false);
+  await for (final chunk in req.read()) {
+    b.add(chunk);
+    if (b.length > max) throw ApiError(413, 'too_large', message);
+  }
+  return b.takeBytes();
 }
 
 extension ReqX on Request {

@@ -26,6 +26,7 @@ class Config {
   final int aiAnalyzePerDay;
   final int aiPhrasePerDay;
   final int aiChatPerDay;
+  final int aiScanPerDay;
   final String fcmServiceAccount;
   final bool enableScheduler;
   final int registerPerHour;
@@ -66,6 +67,7 @@ class Config {
     required this.requestsPerMinute,
     required this.trustProxy,
     this.aiChatPerDay = 30,
+    this.aiScanPerDay = 15,
     this.brevoApiKey = '',
     this.emailFrom = '',
     this.gmailScriptUrl = '',
@@ -146,6 +148,7 @@ class Config {
       aiAnalyzePerDay: getInt('AI_ANALYZE_PER_DAY', 3),
       aiPhrasePerDay: getInt('AI_PHRASE_PER_DAY', 10),
       aiChatPerDay: getInt('AI_CHAT_PER_DAY', 30),
+      aiScanPerDay: getInt('AI_SCAN_PER_DAY', 15),
       // FCM_SERVICE_ACCOUNT_JSON: dán nguyên nội dung file JSON (tiện trên Render); FCM_SERVICE_ACCOUNT: đường dẫn file.
       fcmServiceAccount: get('FCM_SERVICE_ACCOUNT_JSON').trim().startsWith('{')
           ? get('FCM_SERVICE_ACCOUNT_JSON').trim()

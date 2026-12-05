@@ -31,6 +31,12 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- UC21: nhận ảnh từ "Chia sẻ" của app khác (Grab, Shopee, ngân hàng...) để AI đọc thành giao dịch -->
+            <intent-filter android:label="Ghi vào SmartSpend">
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+            </intent-filter>
         </activity>
         <!-- Thông báo đẩy: biểu tượng nhỏ đơn sắc, màu và kênh thông báo mặc định -->
         <meta-data

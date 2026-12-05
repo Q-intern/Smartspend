@@ -6,8 +6,10 @@ import '../core/http.dart';
 import '../core/validate.dart';
 import '../services/ai_service.dart';
 import '../services/chat_service.dart';
+import '../services/storage_service.dart';
 
-/// UC11 Nhập bằng ngôn ngữ tự nhiên, UC12 Phân tích & gợi ý, UC13 Dự báo, UC20 Hỏi AI về chi tiêu.
+/// UC11 Nhập bằng ngôn ngữ tự nhiên, UC12 Phân tích & gợi ý, UC13 Dự báo, UC20 Hỏi AI về chi tiêu,
+/// UC21 Đọc ảnh hóa đơn và ảnh chụp màn hình.
 class AiRoutes {
   final AppContext c;
   AiRoutes(this.c) : chat = ChatService(c.config, c.db, c.ai);
@@ -19,7 +21,8 @@ class AiRoutes {
     ..post('/insights/analyze', _analyze)
     ..patch('/insights/<id>', _setStatus)
     ..get('/forecast', _forecast)
-    ..post('/chat', _chat);
+    ..post('/chat', _chat)
+    ..post('/scan', _scan);
 
   /// AI chỉ trả bản xem trước; người dùng xác nhận rồi app mới gọi POST /transactions.
   Future<Response> _parse(Request req) async {
@@ -66,6 +69,12 @@ class AiRoutes {
     final f = Fields(await readJson(req));
     final question = f.str('question', max: 300, label: 'Câu hỏi');
     return jsonOk(await chat.ask(req.userId, question, context: f.body['context']));
+  }
+
+  /// UC21: thân yêu cầu là ảnh (JPEG/PNG/WebP, tối đa 5 MB). Trả bản nháp, app cho người dùng sửa rồi mới lưu.
+  Future<Response> _scan(Request req) async {
+    final bytes = await readBytesLimited(req, StorageService.maxBytes);
+    return jsonOk(await c.ai.scan(req.userId, bytes));
   }
 
   Future<Response> _forecast(Request req) async {

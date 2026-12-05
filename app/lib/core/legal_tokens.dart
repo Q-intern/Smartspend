@@ -88,8 +88,9 @@ class LegalTokens {
       sha256.convert(utf8.encode(text.replaceAll('\r\n', '\n'))).toString();
 
   static const String aiConsentDisclosureText =
-      'Khi bạn dùng tính năng AI đám mây ("Nhập nhanh bằng AI", "Chụp trước, nhập sau" hoặc gợi ý phân tích), '
-      'câu văn bản bạn nhập cùng tên danh mục/tên ví hoặc số liệu thống kê tổng hợp theo danh mục sẽ được gửi qua '
+      'Khi bạn dùng tính năng AI đám mây ("Nhập nhanh bằng AI", "Hỏi AI về chi tiêu", "Quét hóa đơn, ảnh chụp màn hình" hoặc gợi ý phân tích), '
+      'câu văn bản bạn nhập cùng tên danh mục/tên ví, ảnh hóa đơn hoặc ảnh chụp màn hình bạn chọn cho AI đọc '
+      '(đã thu nhỏ và xóa thông tin vị trí chụp; máy chủ không lưu lại ảnh), hoặc số liệu thống kê tổng hợp theo danh mục sẽ được gửi qua '
       'kết nối mã hóa tới Google LLC (dịch vụ Google Gemini API, đặt tại Hoa Kỳ / hạ tầng ngoài Việt Nam) chỉ để trả '
       'về bản nháp hoặc gợi ý cho bạn. Họ tên, email, số điện thoại và số dư ví không được gửi đi. '
       'Nếu bạn chọn "Không dùng", ứng dụng vẫn hoạt động bình thường với bộ phân tích quy tắc nội bộ trên máy chủ.';

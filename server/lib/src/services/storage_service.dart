@@ -40,7 +40,9 @@ abstract class StorageService {
     return null;
   }
 
-  Future<StoredImage> save(Uint8List bytes) async {
+  /// Kiểm tra chữ ký tệp, giải mã rồi mã hóa lại JPEG (xóa EXIF/GPS, cạnh dài tối đa 1600 px).
+  /// Dùng cho ảnh đính kèm và cho ảnh gửi AI đọc (UC21), để không lọt vị trí chụp ra ngoài.
+  static Future<(Uint8List, int, int)> normalize(Uint8List bytes) async {
     if (bytes.isEmpty || bytes.length > maxBytes) {
       throw ApiError(413, 'too_large', 'Ảnh vượt quá 5 MB');
     }
@@ -51,8 +53,12 @@ abstract class StorageService {
     if (out == null) {
       throw ApiError(415, 'unsupported_type', 'Tệp ảnh bị hỏng hoặc không đọc được');
     }
-    final (jpg, w, h) = out;
-    if (jpg.length > maxBytes) throw ApiError(413, 'too_large', 'Ảnh vượt quá 5 MB');
+    if (out.$1.length > maxBytes) throw ApiError(413, 'too_large', 'Ảnh vượt quá 5 MB');
+    return out;
+  }
+
+  Future<StoredImage> save(Uint8List bytes) async {
+    final (jpg, w, h) = await normalize(bytes);
     final key = '${randomHex(16)}.jpg';
     await put(key, jpg);
     return StoredImage(key, jpg.length, w, h);

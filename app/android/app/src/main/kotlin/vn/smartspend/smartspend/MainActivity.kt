@@ -5,9 +5,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import java.io.ByteArrayOutputStream
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -15,6 +17,10 @@ import io.flutter.plugin.common.MethodChannel
 // FlutterFragmentActivity: bắt buộc cho local_auth (BiometricPrompt).
 class MainActivity : FlutterFragmentActivity() {
     private var notifyChannel: MethodChannel? = null
+    private var shareChannel: MethodChannel? = null
+
+    // UC21: ảnh nhận qua "Chia sẻ" lúc app được mở mới; Dart lấy một lần sau khi mở khóa ("takeSharedImage").
+    private var sharedImage: ByteArray? = null
 
     // Dữ liệu của thông báo đã bấm để mở app (khi app đã tắt hẳn); Dart lấy một lần sau khi mở khóa.
     private var launchPayload: String? = null
@@ -32,13 +38,26 @@ class MainActivity : FlutterFragmentActivity() {
         }
         // Chỉ lấy khi app được mở mới từ thông báo. Khi hệ thống tắt app ở nền rồi dựng lại activity
         // (savedInstanceState khác null), intent cũ vẫn còn: không được mở lại màn hình của thông báo cũ.
-        if (savedInstanceState == null) launchPayload = intent?.getStringExtra(EXTRA_PAYLOAD)
+        if (savedInstanceState == null) {
+            launchPayload = intent?.getStringExtra(EXTRA_PAYLOAD)
+            sharedImage = readSharedImage(intent)
+        }
     }
 
     // Khi app đang mở, Firebase không tự hiện thông báo đẩy trên Android: Dart gọi "show" để hiện
     // thông báo hệ thống giống lúc app ở nền. Bấm vào thông báo thì gửi dữ liệu lại cho Dart ("opened").
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_CHANNEL).apply {
+            setMethodCallHandler { call, result ->
+                if (call.method == "takeSharedImage") {
+                    result.success(sharedImage)
+                    sharedImage = null
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
         notifyChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NOTIFY_CHANNEL).apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -62,11 +81,50 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // App đang chạy mà người dùng chia sẻ ảnh sang: gửi ngay cho Dart (Dart giữ lại nếu đang khóa PIN).
+        val shared = readSharedImage(intent)
+        if (shared != null) {
+            val ch = shareChannel
+            if (ch != null) ch.invokeMethod("shared", shared) else sharedImage = shared
+            return
+        }
         val payload = intent.getStringExtra(EXTRA_PAYLOAD) ?: return
         // Dart chưa đăng ký nhận (app vừa được dựng lại, chưa mở khóa) thì Flutter giữ tin nhắn này
         // và chuyển cho Dart ngay khi Dart đăng ký, nên không bị mất.
         notifyChannel?.invokeMethod("opened", payload)
     }
+
+    /** Đọc ảnh từ Intent ACTION_SEND (image/*) qua ContentResolver; quá [MAX_SHARE_BYTES] hoặc lỗi thì bỏ qua. */
+    private fun readSharedImage(intent: Intent?): ByteArray? {
+        if (intent == null || intent.action != Intent.ACTION_SEND) return null
+        if (intent.type?.startsWith("image/") != true) return null
+        val uri = streamUri(intent) ?: return null
+        return try {
+            contentResolver.openInputStream(uri)?.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(64 * 1024)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > MAX_SHARE_BYTES) return null
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun streamUri(intent: Intent): Uri? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        }
 
     private fun showAlert(title: String, body: String, payload: String) {
         val id = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
@@ -101,5 +159,7 @@ class MainActivity : FlutterFragmentActivity() {
         private const val ALERT_CHANNEL = "smartspend_alerts"
         private const val NOTIFY_CHANNEL = "vn.smartspend/notify"
         private const val EXTRA_PAYLOAD = "vn.smartspend.notify.payload"
+        private const val SHARE_CHANNEL = "vn.smartspend/share"
+        private const val MAX_SHARE_BYTES = 25 * 1024 * 1024
     }
 }

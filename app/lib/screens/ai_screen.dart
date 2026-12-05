@@ -12,6 +12,7 @@ import '../widgets/top_actions.dart';
 import 'ai_chat_screen.dart';
 import 'ai_input_screen.dart';
 import 'budget_screens.dart';
+import 'camera_screen.dart';
 import 'legal_screens.dart';
 import 'shell.dart';
 
@@ -120,6 +121,21 @@ class _AiScreenState extends State<AiScreen> {
               onTap: () async {
                 if (!await ensureThirdPartyAiConsent(context) || !context.mounted) return;
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const AiInputScreen()));
+              },
+            ),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            child: ListTile(
+              key: const ValueKey('ai_scan_entry'),
+              leading: Icon(Icons.document_scanner_outlined, color: context.cs.primary),
+              title: const Text('Quét hóa đơn, ảnh chụp màn hình'),
+              subtitle: const Text('Hóa đơn siêu thị, Grab, Shopee, MoMo, chuyển khoản... AI tự điền giao dịch'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                if (!await ensureThirdPartyAiConsent(context, requireCurrentText: true) || !context.mounted) return;
+                Navigator.push(
+                    context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => const CameraScreen(scan: true)));
               },
             ),
           ),
