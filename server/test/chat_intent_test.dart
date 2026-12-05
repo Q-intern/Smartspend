@@ -104,6 +104,16 @@ void main() {
     expect(q('trung bình mỗi ngày tiêu bao nhiêu')['intent'], 'daily_average');
   });
 
+  test('Liệt kê giao dịch; "9 khoản đó là gì" nối với câu trước', () {
+    for (final t in ['chi tieu CAC giao dich', 'liệt kê các khoản chi tháng này', 'chi tiết các khoản ăn uống']) {
+      expect(q(t)['intent'], 'list_transactions', reason: t);
+    }
+    expect(q('khoản nào tốn nhất tháng này')['intent'], 'top_expenses');
+    final prev = q('tháng 10 tôi chi bao nhiêu');
+    final r = ChatService.mergeContext(q('9 khoan do la gi'), ChatService.sanitizeContext(ChatService.contextOf(prev), cats, wallets));
+    expect(r, allOf(containsPair('intent', 'list_transactions'), containsPair('period', 'month'), containsPair('month', 10)));
+  });
+
   test('Nhận danh mục, ví và từ khóa trong câu', () {
     expect((q('tháng này chi bao nhiêu cho ăn uống')['category'] as Map)['name'], 'Ăn uống');
     expect((q('tuần này tiêu bao nhiêu từ ví momo')['wallet'] as Map)['name'], 'MoMo');

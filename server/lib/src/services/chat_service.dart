@@ -22,7 +22,7 @@ class ChatService {
 
   static const intents = [
     'spend_total', 'income_total', 'compare', 'top_categories', 'top_expenses',
-    'daily_average', 'by_day', 'budget_status', 'wallet_balance', 'net', 'unknown',
+    'daily_average', 'by_day', 'list_transactions', 'budget_status', 'wallet_balance', 'net', 'unknown',
   ];
   static const periods = [
     'today', 'yesterday', 'this_week', 'last_week', 'this_month', 'last_month',
@@ -69,6 +69,7 @@ intent (chọn đúng một):
 - top_expenses: các khoản chi lớn nhất
 - daily_average: trung bình mỗi ngày tiêu bao nhiêu
 - by_day: chi tiêu theo từng ngày, chi vào những ngày nào, ngày nào tiêu nhiều nhất
+- list_transactions: liệt kê các giao dịch/khoản chi cụ thể ("các giao dịch", "những khoản đó là gì", "chi tiết các khoản")
 - budget_status: ngân sách còn bao nhiêu, có vượt không
 - wallet_balance: số dư ví, còn bao nhiêu tiền trong ví
 - net: thu trừ chi trong kỳ, dư bao nhiêu, tiết kiệm được không, lời hay lỗ
@@ -380,9 +381,12 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
       intent = 'compare';
     } else if (any(['trung binh', 'moi ngay', 'binh quan'])) {
       intent = 'daily_average';
-    } else if (any(['lon nhat', 'dat nhat', 'to nhat', 'khoan nao', 'mon nao'])) {
+    } else if (any(['lon nhat', 'dat nhat', 'to nhat', 'ton nhat', 'nhieu tien nhat'])) {
       intent = 'top_expenses';
-    } else if (any(['nhieu nhat', 'vao dau', 'cho viec gi', 'vao viec gi', 'danh muc nao', 'top', 'nhung gi', 'nhung khoan gi',
+    } else if (any(['giao dich', 'cac khoan', 'nhung khoan', 'khoan nao', 'mon nao', 'liet ke', 'danh sach', 'chi tiet',
+        'la gi', 'gom nhung', 'gom gi', 'nhung mon', 'cac mon'])) {
+      intent = 'list_transactions';
+    } else if (any(['nhieu nhat', 'vao dau', 'cho viec gi', 'vao viec gi', 'danh muc nao', 'top', 'nhung gi',
         'tieu gi', 'chi gi', 'mua gi', 'xai gi', 'cai gi', 'chi vao', 'tieu vao', 'tien di dau'])) {
       intent = 'top_categories';
     } else if (any(['thu nhap', 'thu ve', 'luong', 'kiem duoc', 'nhan duoc', 'tong thu']) ||
@@ -399,7 +403,9 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
     }
     // Câu hỏi nối tiếp: "còn tháng trước thì sao?", "vậy ăn uống thì?", "thế còn ví MoMo?"
     final followUp = RegExp(r'^(con|the con|vay|vay con|the|con voi|con ve|con cho)\b').hasMatch(t) ||
-        RegExp(r'(thi sao|the nao|thi the nao|thi|sao|nhi|nua)\??$').hasMatch(t);
+        RegExp(r'(thi sao|the nao|thi the nao|thi|sao|nhi|nua)\??$').hasMatch(t) ||
+        // "9 khoản đó là gì", "các giao dịch ấy", "những khoản vừa rồi": nói về kết quả câu trước.
+        RegExp(r'(do|ay|kia) la gi|(khoan|giao dich|cai|mon)( nay)? (do|ay|kia|vua roi|o tren|vua xong)\b').hasMatch(t);
     return {
       'intent': intent,
       'period': period,
@@ -553,7 +559,7 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
     if (intent == 'unknown') {
       return 'Mình chưa hiểu câu hỏi này. Mình trả lời được các câu về: tổng chi hoặc thu theo kỳ, '
           'danh mục hay ví; so sánh với kỳ trước; chi nhiều nhất vào đâu; khoản chi lớn nhất; '
-          'trung bình mỗi ngày; chi theo từng ngày; thu trừ chi còn dư bao nhiêu; ngân sách còn lại; số dư các ví. Ví dụ: "Tháng này tôi chi bao nhiêu cho Ăn uống?"';
+          'trung bình mỗi ngày; chi theo từng ngày; liệt kê các giao dịch; thu trừ chi còn dư bao nhiêu; ngân sách còn lại; số dư các ví. Ví dụ: "Tháng này tôi chi bao nhiêu cho Ăn uống?"';
     }
     if (intent == 'wallet_balance') {
       final w = q['wallet'] as Map<String, dynamic>?;
@@ -657,6 +663,30 @@ keyword: món/dịch vụ cụ thể người dùng nhắc tới mà không ph�
         }
         if (net == 0) return '$head: vừa đủ, không dư không thiếu$approx.';
         return '$head: chi nhiều hơn thu ${vnd(-net)}$approx. Bạn thử hỏi "Tôi tiêu nhiều nhất vào đâu?" để xem nên bớt khoản nào.';
+
+      case 'list_transactions':
+        final rows = await db.q(
+            "SELECT to_char(t.occurred_at AT TIME ZONE @tz, 'DD/MM') AS d, coalesce(c.name, '') AS cat, "
+            "coalesce(t.note, '') AS note, $_vnd::bigint AS v, w.name AS wal "
+            '${_txBase.replaceFirst('FROM transactions t', 'FROM transactions t LEFT JOIN categories c ON c.id = t.category_id')} '
+            'ORDER BY t.occurred_at, t.created_at',
+            {...p, 's': _ts(r.s), 'e': _ts(r.e)});
+        final verb = type == 'income' ? 'thu' : 'chi';
+        if (rows.isEmpty) return '${r.label}, bạn chưa có khoản $verb nào$scopeTxt.${await _emptyHint(p, r.e)}';
+        final total = rows.fold<int>(0, (a, x) => a + (x['v'] as int));
+        String short(String s) => s.length > 40 ? '${s.substring(0, 40)}…' : s;
+        const maxShow = 20;
+        // Nhiều quá thì hiện các khoản gần nhất (vẫn theo thứ tự thời gian).
+        final shown = rows.length > maxShow ? rows.sublist(rows.length - maxShow) : rows;
+        final lines = [
+          for (final x in shown)
+            '• ${x['d']} · ${x['cat']} · ${vnd(x['v'] as int)}${(x['note'] as String).isEmpty ? '' : ' · ${short(x['note'] as String)}'}'
+                '${wal == null && wallets.length > 1 ? ' (${x['wal']})' : ''}'
+        ];
+        final more = rows.length > maxShow
+            ? '\n(Hiện $maxShow khoản gần nhất; còn ${rows.length - maxShow} khoản cũ hơn, xem đầy đủ ở tab Giao dịch.)'
+            : '';
+        return '${r.label}, bạn có ${rows.length} khoản $verb$scopeTxt, tổng ${vnd(total)}:\n${lines.join('\n')}$more';
 
       case 'by_day':
         final rows = await db.q(

@@ -31,6 +31,7 @@ class _FakeChatApi extends ApiClient {
       'intent': 'spend_total',
       'answer': 'Tháng này (12/2026), bạn đã chi 1.250.000đ (8 khoản).',
       'context': {'intent': 'spend_total', 'period': 'this_month', 'category_id': 'c1'},
+      'engine': 'gemini',
       'remaining_today': remaining,
     };
   }
@@ -62,6 +63,7 @@ void main() {
     expect(api.asked, ['Tháng này tôi chi bao nhiêu?']);
     expect(find.textContaining('1.250.000đ'), findsOneWidget);
     expect(find.text('Còn 29 câu hỏi hôm nay'), findsOneWidget);
+    expect(find.textContaining('Hiểu câu hỏi bằng Gemini'), findsOneWidget);
     expect(find.text('Gợi ý câu hỏi'), findsNothing);
   });
 

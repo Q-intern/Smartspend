@@ -957,6 +957,8 @@ void main() {
       expect(t, contains('Ví Tiền mặt hiện còn 7.535.000đ'));
       t = await ask(a, 'tháng này t chi tiêu vào những ngày nào');
       expect(t, allOf(contains('vào 1/'), contains('465.000đ (3 khoản)')));
+      t = await ask(a, 'liệt kê các giao dịch tháng này');
+      expect(t, allOf(contains('3 khoản chi'), contains('Cà phê sữa'), contains('Đổ xăng'), contains('Ăn tối')));
       t = await ask(a, 'hôm nay');
       expect(t, contains('465.000đ'), reason: 'chỉ nói kỳ thì hiểu là hỏi tổng chi');
       t = await ask(a, 'Ngân sách còn bao nhiêu?');

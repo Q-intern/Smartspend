@@ -21,7 +21,10 @@ class AiChatScreen extends StatefulWidget {
 class ChatMessage {
   final bool fromUser;
   final String text;
-  const ChatMessage(this.fromUser, this.text);
+
+  /// Nguồn hiểu câu hỏi: 'gemini' hoặc 'basic' (bộ quy tắc). Null với tin của người dùng hoặc tin báo lỗi.
+  final String? engine;
+  const ChatMessage(this.fromUser, this.text, [this.engine]);
 }
 
 class _AiChatScreenState extends State<AiChatScreen> {
@@ -63,7 +66,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
       final r = await context.read<ApiClient>().post('/ai/chat', {'question': q, if (_context != null) 'context': _context});
       if (!mounted) return;
       setState(() {
-        _messages.add(ChatMessage(false, '${r['answer']}'));
+        _messages.add(ChatMessage(false, '${r['answer']}', r['engine'] as String?));
         final c = r['context'];
         _context = c is Map ? Map<String, dynamic>.from(c) : null;
         _remaining = (r['remaining_today'] as num?)?.toInt();
@@ -115,7 +118,8 @@ class _AiChatScreenState extends State<AiChatScreen> {
                   text: 'Chào bạn! Hãy hỏi về chi tiêu của bạn, ví dụ "Tháng này tôi chi bao nhiêu cho Ăn uống?", '
                       'rồi hỏi tiếp "còn tháng trước thì sao?". Số liệu được tính trực tiếp từ giao dịch của bạn.',
                 ),
-                for (final m in _messages) _Bubble(fromUser: m.fromUser, text: hide && !m.fromUser ? maskMoneyText(m.text) : m.text),
+                for (final m in _messages)
+                  _Bubble(fromUser: m.fromUser, text: hide && !m.fromUser ? maskMoneyText(m.text) : m.text, engine: m.engine),
                 if (_sending)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
@@ -175,7 +179,8 @@ class _AiChatScreenState extends State<AiChatScreen> {
 class _Bubble extends StatelessWidget {
   final bool fromUser;
   final String text;
-  const _Bubble({required this.fromUser, required this.text});
+  final String? engine;
+  const _Bubble({required this.fromUser, required this.text, this.engine});
   @override
   Widget build(BuildContext context) {
     final bg = fromUser ? context.cs.primary : context.cs.surface;
@@ -192,7 +197,15 @@ class _Bubble extends StatelessWidget {
           border: fromUser ? null : Border.all(color: Theme.of(context).dividerTheme.color ?? context.muted, width: 1.2),
         ),
         // Văn bản thuần, không render HTML/Markdown.
-        child: SelectableText(text, style: TextStyle(color: fg, height: 1.35)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          SelectableText(text, style: TextStyle(color: fg, height: 1.35)),
+          if (engine != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(engine == 'gemini' ? '✦ Hiểu câu hỏi bằng Gemini · số liệu do máy chủ tính' : 'Hiểu câu hỏi bằng bộ quy tắc · số liệu do máy chủ tính',
+                  style: TextStyle(color: context.muted, fontSize: 11)),
+            ),
+        ]),
       ),
     );
   }
