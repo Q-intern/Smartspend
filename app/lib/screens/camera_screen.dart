@@ -10,7 +10,9 @@ import '../core/images.dart';
 import '../models/models.dart';
 import '../widgets/common.dart';
 import 'ai_input_screen.dart';
+import 'legal_screens.dart';
 import 'scan_screen.dart';
+import 'tx_form_screen.dart';
 
 /// Màn hình chụp nhanh phong cách "Locket" (UC06.1): khung vuông bo góc, nút chụp tròn,
 /// đèn flash, đổi camera trước/sau, chuyển khung dọc 3:4 cho hóa đơn dài, chọn từ thư viện.
@@ -179,6 +181,8 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   Future<void> _sendQuick() async {
     final text = _text.text.trim();
     if (text.isEmpty) return showInfo(context, 'Gõ một câu, vd "bánh mì 20k"');
+    // Đọc câu bằng AI cần đồng ý AI bên thứ ba (hỏi tại đây vì mở máy ảnh không cần đồng ý).
+    if (!await ensureThirdPartyAiConsent(context) || !mounted) return;
     setState(() => _busy = true);
     try {
       final r = await context.read<ApiClient>().post('/ai/parse', {'text': text});
@@ -365,14 +369,26 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
             ),
           ),
         ),
-        TextButton.icon(
-          onPressed: () {
-            setState(() => _shot = null);
-            if (_ctl == null) _start();
-          },
-          icon: const Icon(Icons.refresh, color: Colors.white),
-          label: const Text('Chụp lại', style: TextStyle(color: Colors.white)),
-        ),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          TextButton.icon(
+            onPressed: () {
+              setState(() => _shot = null);
+              if (_ctl == null) _start();
+            },
+            icon: const Icon(Icons.refresh, color: Colors.white),
+            label: const Text('Chụp lại', style: TextStyle(color: Colors.white)),
+          ),
+          // Chỉ muốn lưu ảnh (vd ảnh món ăn), không cần AI: mở form thêm giao dịch có sẵn ảnh.
+          TextButton.icon(
+            key: const ValueKey('camera_manual_btn'),
+            onPressed: _busy
+                ? null
+                : () => Navigator.pushReplacement(
+                    context, MaterialPageRoute(builder: (_) => TxFormScreen(initialImages: [_shot!]))),
+            icon: const Icon(Icons.edit_note_rounded, color: Colors.white),
+            label: const Text('Nhập tay kèm ảnh', style: TextStyle(color: Colors.white)),
+          ),
+        ]),
       ]);
     }
     return Row(children: [

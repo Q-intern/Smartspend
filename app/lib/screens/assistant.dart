@@ -194,10 +194,10 @@ class AssistantPanelState extends State<AssistantPanel> {
     );
   }
 
-  Future<void> _scan() async {
-    if (!await ensureThirdPartyAiConsent(context, requireCurrentText: true) || !mounted) return;
-    Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => const CameraScreen(scan: true)));
-  }
+  /// Mở "Chụp trước, nhập sau": chụp xong chọn để AI đọc ảnh, tự gõ một câu, hoặc chỉ đính kèm ảnh rồi nhập tay.
+  /// Không hỏi đồng ý AI ở đây: chỉ hỏi khi người dùng chọn cách có dùng AI.
+  void _camera() =>
+      Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => const CameraScreen(quickInput: true)));
 
   Future<void> _act(Insight i) async {
     final a = i.action!;
@@ -336,7 +336,11 @@ class AssistantPanelState extends State<AssistantPanel> {
                 ),
               ),
             ),
-            IconButton(tooltip: 'Quét hóa đơn, ảnh chụp màn hình', onPressed: _scan, icon: const Icon(Icons.document_scanner_outlined)),
+            IconButton(
+                key: const ValueKey('asst_camera'),
+                tooltip: 'Chụp ảnh (AI đọc hóa đơn hoặc đính kèm)',
+                onPressed: _camera,
+                icon: const Icon(Icons.photo_camera_outlined)),
             ListenableBuilder(
               listenable: _input,
               builder: (context, _) {
