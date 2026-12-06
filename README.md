@@ -99,7 +99,7 @@ Nếu Gradle báo lỗi "different roots" (code ở ổ D, Flutter ở ổ C): `
 cd server
 dart test
 
-# App: 66 test đơn vị và giao diện (định dạng tiền, khóa PIN và mã hóa, xử lý ảnh, bàn phím PIN, đăng ký và đồng ý,
+# App: 67 test đơn vị và giao diện (định dạng tiền, khóa PIN và mã hóa, xử lý ảnh, bàn phím PIN, đăng ký và đồng ý,
 # luồng PIN, tab Tổng quan, ví và chuyển tiền, quên mật khẩu, đổi mật khẩu/email/SĐT, xóa tài khoản, màn hỏi AI, màn AI đọc ảnh và nhận ảnh chia sẻ, nhập bằng giọng nói, bàn phím số lớn có cộng trừ, vuốt để sửa/xóa, màn Trợ lý...)
 cd app
 flutter test

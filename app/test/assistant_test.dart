@@ -16,6 +16,7 @@ class _Api extends ApiClient {
   _Api() : super(TokenStore());
   final posts = <String>[];
   List<Map<String, dynamic>> insights = [];
+  bool noCategory = false;
 
   @override
   Future<dynamic> get(String path, {Map<String, dynamic>? query}) async => switch (path) {
@@ -34,7 +35,7 @@ class _Api extends ApiClient {
       '/ai/parse' => {
           'engine': 'basic',
           'items': [
-            {'type': 'expense', 'amount': 45000, 'category_id': 'c1', 'wallet_id': 'w1', 'note': 'Phở', 'occurred_at': '2026-12-06T05:00:00Z', 'missing': []}
+            {'type': 'expense', 'amount': 45000, 'category_id': noCategory ? null : 'c1', 'wallet_id': null, 'note': 'Phở', 'occurred_at': '2026-12-06T05:00:00Z', 'missing': ['wallet_id']}
           ],
           'remaining_today': 49
         },
@@ -98,7 +99,7 @@ void main() {
     expect(find.text('Cà phê tăng 30%'), findsOneWidget);
   });
 
-  testWidgets('Câu ghi chi tiêu: hiện bản nháp ngay trong khung, bấm Lưu là lưu giao dịch', (tester) async {
+  testWidgets('Câu ghi chi tiêu không nói ví: chọn sẵn ví đầu tiên, bấm Lưu là lưu giao dịch', (tester) async {
     await open(tester);
     await tester.enterText(find.byKey(const ValueKey('asst_input')), 'trưa nay ăn phở 45k');
     await tester.pump();
@@ -122,5 +123,24 @@ void main() {
     expect(api.posts, ['/ai/chat']);
     expect(find.text('Tháng này bạn đã chi 150.000đ (3 khoản).'), findsOneWidget);
     expect(find.textContaining('Hiểu câu bằng Gemini'), findsOneWidget);
+  });
+
+  testWidgets('Thiếu danh mục: nút Bổ sung mở màn sửa; thoát ra không lưu thì thẻ vẫn còn nút, không báo đã lưu', (tester) async {
+    api.noCategory = true;
+    await open(tester);
+    await tester.enterText(find.byKey(const ValueKey('asst_input')), 'mua nước 12k');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('asst_send')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Còn thiếu danh mục'), findsOneWidget);
+    expect(find.text('Bổ sung'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('asst_draft_save')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Xem trước'), findsOneWidget, reason: 'mở màn sửa');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Bổ sung'), findsOneWidget, reason: 'chưa lưu thì thẻ vẫn chờ bổ sung');
+    expect(find.textContaining('Đã lưu'), findsNothing);
+    expect(api.posts.where((p) => p == '/transactions'), isEmpty);
   });
 }

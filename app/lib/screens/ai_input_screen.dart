@@ -195,7 +195,8 @@ class _AiPreviewScreenState extends State<AiPreviewScreen> {
         setState(() => _saved.add(i));
       }
       if (!mounted) return;
-      Navigator.pop(context);
+      // Trả về true để nơi mở màn này (vd khung trợ lý) biết các giao dịch đã được lưu.
+      Navigator.pop(context, true);
       showInfo(context,
           'Đã lưu ${pending.length} giao dịch${failedImgs > 0 ? ' · $failedImgs ảnh chưa tải lên (mở giao dịch để thử lại)' : ''}');
     } catch (e) {

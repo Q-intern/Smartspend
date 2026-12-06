@@ -44,8 +44,9 @@ class AsstText extends AsstMsg {
 class AsstDraft extends AsstMsg {
   final List<TxDraft> drafts;
   final String? engine;
-  String state = 'new'; // new | saved | editing
+  bool saved = false;
   AsstDraft(this.drafts, this.engine);
+  bool get complete => drafts.every((d) => (d.amount ?? 0) > 0 && d.categoryId != null && d.walletId != null);
 }
 
 /// Câu có dạng câu hỏi thì gửi cho "Hỏi AI"; còn lại coi là câu ghi chi tiêu.
@@ -126,6 +127,11 @@ class AssistantPanelState extends State<AssistantPanel> {
         final drafts = ((r['items'] as List?) ?? []).map((e) => TxDraft.fromJson(Map<String, dynamic>.from(e))).toList();
         if (!mounted) return;
         if (drafts.any((d) => d.amount != null)) {
+          // Câu không nói ví nào: chọn sẵn ví đầu tiên như form nhập tay (bấm Sửa để đổi ví khác).
+          final wallets = context.read<AppData>().activeWallets;
+          for (final d in drafts) {
+            if (d.walletId == null && wallets.isNotEmpty) d.walletId = wallets.first.id;
+          }
           setState(() => _messages.add(AsstDraft(drafts, r['engine'] as String?)));
           _toBottom();
           return;
@@ -147,20 +153,23 @@ class AssistantPanelState extends State<AssistantPanel> {
 
   Future<void> _saveDraft(AsstDraft m) async {
     final data = context.read<AppData>();
-    if (m.drafts.any((d) => (d.amount ?? 0) <= 0 || d.categoryId == null || d.walletId == null)) return _editDraft(m);
+    if (!m.complete) return _editDraft(m);
     try {
       for (final d in m.drafts) {
         await data.createTx(d, source: 'ai');
       }
-      if (mounted) setState(() => m.state = 'saved');
+      if (mounted) setState(() => m.saved = true);
     } catch (e) {
       if (mounted) showError(context, e);
     }
   }
 
+  /// Mở màn xem trước để sửa. Lưu ở đó thì thẻ thành "Đã lưu"; thoát ra không lưu thì thẻ giữ nguyên nút
+  /// (các chỗ đã sửa như chọn ví, danh mục vẫn được giữ trong bản nháp).
   Future<void> _editDraft(AsstDraft m) async {
-    setState(() => m.state = 'editing');
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => AiPreviewScreen(drafts: m.drafts, engine: m.engine)));
+    final saved = await Navigator.push<bool>(
+        context, MaterialPageRoute(builder: (_) => AiPreviewScreen(drafts: m.drafts, engine: m.engine)));
+    if (mounted) setState(() => m.saved = saved == true);
   }
 
   Future<void> _toggleVoice() async {
@@ -482,26 +491,43 @@ class _DraftCard extends StatelessWidget {
             ]),
           ),
         const SizedBox(height: 6),
-        if (m.state == 'saved')
+        if (m.saved)
           Row(children: [
             Icon(Icons.check_circle, size: 18, color: context.incomeColor),
             const SizedBox(width: 6),
             Text('Đã lưu ${m.drafts.length > 1 ? '${m.drafts.length} giao dịch' : ''}'),
           ])
-        else if (m.state == 'editing')
-          Text('Đã mở màn sửa để bạn xác nhận.', style: TextStyle(color: context.muted))
-        else
+        else ...[
+          if (!m.complete)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text('Còn thiếu ${_missing(m.drafts)}, bấm "Bổ sung" để chọn.',
+                  style: TextStyle(color: context.warnColor, fontSize: 12.5)),
+            ),
           Row(children: [
             FilledButton(
               key: const ValueKey('asst_draft_save'),
               style: FilledButton.styleFrom(minimumSize: const Size(0, 38)),
-              onPressed: onSave,
-              child: const Text('Lưu'),
+              onPressed: m.complete ? onSave : onEdit,
+              child: Text(m.complete ? 'Lưu' : 'Bổ sung'),
             ),
-            const SizedBox(width: 8),
-            OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38)), onPressed: onEdit, child: const Text('Sửa')),
+            if (m.complete) ...[
+              const SizedBox(width: 8),
+              OutlinedButton(
+                  key: const ValueKey('asst_draft_edit'),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38)),
+                  onPressed: onEdit,
+                  child: const Text('Sửa')),
+            ],
           ]),
+        ],
       ]),
     );
   }
+
+  static String _missing(List<TxDraft> ds) => [
+        if (ds.any((d) => (d.amount ?? 0) <= 0)) 'số tiền',
+        if (ds.any((d) => d.categoryId == null)) 'danh mục',
+        if (ds.any((d) => d.walletId == null)) 'ví',
+      ].join(', ');
 }
