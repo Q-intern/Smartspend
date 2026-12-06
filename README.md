@@ -99,8 +99,8 @@ Nếu Gradle báo lỗi "different roots" (code ở ổ D, Flutter ở ổ C): `
 cd server
 dart test
 
-# App: 57 test đơn vị và giao diện (định dạng tiền, khóa PIN và mã hóa, xử lý ảnh, bàn phím PIN, đăng ký và đồng ý,
-# luồng PIN, tab Tổng quan, ví và chuyển tiền, quên mật khẩu, đổi mật khẩu/email/SĐT, xóa tài khoản, màn hỏi AI, màn AI đọc ảnh và nhận ảnh chia sẻ, nhập bằng giọng nói...)
+# App: 66 test đơn vị và giao diện (định dạng tiền, khóa PIN và mã hóa, xử lý ảnh, bàn phím PIN, đăng ký và đồng ý,
+# luồng PIN, tab Tổng quan, ví và chuyển tiền, quên mật khẩu, đổi mật khẩu/email/SĐT, xóa tài khoản, màn hỏi AI, màn AI đọc ảnh và nhận ảnh chia sẻ, nhập bằng giọng nói, bàn phím số lớn có cộng trừ, vuốt để sửa/xóa, màn Trợ lý...)
 cd app
 flutter test
 ```
@@ -194,9 +194,9 @@ Một số tính năng cần lưu ý khi thử:
 | UC09, UC10 | `screens/budget_screens.dart`, `screens/alerts_screen.dart`, `core/push.dart` |
 | UC11 Nhập bằng câu, giọng nói, "chụp trước, nhập sau" | `screens/ai_input_screen.dart`, `core/voice_input.dart`, `screens/camera_screen.dart` |
 | UC12, UC13 | `screens/ai_screen.dart` |
-| UC20 | `screens/ai_chat_screen.dart`, `server/lib/src/services/chat_service.dart` |
+| UC20 | `screens/assistant.dart` (ô nhập của màn Trợ lý), `screens/ai_chat_screen.dart`, `server/lib/src/services/chat_service.dart` |
 | UC21 | `screens/scan_screen.dart`, `screens/camera_screen.dart` (chế độ quét), `core/share_inbox.dart` + `MainActivity.kt` (nhận ảnh chia sẻ), `server/lib/src/services/ai_service.dart` (`scan`) |
-| UC14 | `screens/overview_screen.dart`, `screens/report_screen.dart` |
+| UC14 | `screens/overview_screen.dart` (màn Trợ lý), `screens/assistant.dart`, `screens/report_screen.dart` (tab Báo cáo) |
 
 ### Quản lý trạng thái
 

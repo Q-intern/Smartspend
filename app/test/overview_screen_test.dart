@@ -111,7 +111,6 @@ void main() {
     // 1. Header: lời chào buổi sáng, chỉ hiện tên ngắn "Quý", icon mặt trời
     expect(find.text('Chào buổi sáng, Quý'), findsOneWidget);
     expect(find.byIcon(Icons.wb_sunny_rounded), findsOneWidget);
-    expect(find.text('Tổng quan'), findsOneWidget);
 
     // 2. Mặc định chọn "Tất cả" + "Tháng"
     expect(find.bySemanticsLabel('Lọc theo ví: Tất cả, đang chọn'), findsOneWidget);
@@ -123,7 +122,14 @@ void main() {
     expect(find.text('Chi tháng này'), findsOneWidget);
     expect(find.text('Chênh lệch: '), findsOneWidget);
     expect(find.text('+1.950.000đ'), findsOneWidget, reason: 'Chênh lệch = 2.000.000 - 50.000');
-    expect(find.text('Báo cáo tháng này'), findsOneWidget);
+    // Ô ngân sách chính và tin tóm tắt của trợ lý (số liệu lấy từ ngân sách do server tính)
+    expect(find.text('Chi tiêu tháng'), findsOneWidget);
+    expect(find.text('6%'), findsOneWidget);
+    expect(
+      find.text('Hôm nay bạn đã chi 50.000đ. Ngân sách "Chi tiêu tháng" còn 4.700.000đ cho 15 ngày, khoảng 313.333đ mỗi ngày.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('asst_input')), findsOneWidget);
 
     // 3. Chuyển sang kỳ "Ngày": Tổng số dư giữ nguyên 1.500.000đ, Thu/Chi/Chênh lệch đổi theo hôm nay
     await tester.tap(find.text('Ngày'));
@@ -139,7 +145,6 @@ void main() {
       findsOneWidget,
       reason: 'Chênh lệch hôm nay = 0 - 50.000',
     );
-    expect(find.text('Báo cáo hôm nay'), findsOneWidget);
 
     // 4. Chọn chip "Ngân hàng" (chưa có ví ngân hàng): cuộn ngang nếu phông chữ lớn rồi chạm chọn
     await tester.ensureVisible(find.text('Ngân hàng'));
@@ -149,8 +154,6 @@ void main() {
     expect(find.bySemanticsLabel('Lọc theo ví: Ngân hàng, đang chọn'), findsOneWidget);
     expect(find.text('Số dư ngân hàng'), findsOneWidget);
     expect(find.text('Chưa có ví ngân hàng · Thêm ví'), findsOneWidget);
-    expect(find.text('Báo cáo hôm nay · Ngân hàng'), findsOneWidget);
-    expect(find.text('Chưa có chi tiêu'), findsOneWidget);
 
     // 5. Bật chế độ ẩn số tiền: mọi số tiền đều hiện ••••••
     await tester.tap(find.byTooltip('Ẩn số tiền'));

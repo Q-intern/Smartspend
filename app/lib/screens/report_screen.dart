@@ -226,7 +226,9 @@ class BudgetBarThin extends StatelessWidget {
 class ReportScreen extends StatefulWidget {
   final String? initialPeriod;
   final String? initialWalletType;
-  const ReportScreen({super.key, this.initialPeriod, this.initialWalletType});
+  /// Khoảng chừa ở đáy khi màn này là một tab (nằm dưới thanh điều hướng nổi).
+  final double bottomPadding;
+  const ReportScreen({super.key, this.initialPeriod, this.initialWalletType, this.bottomPadding = 40});
   @override
   State<ReportScreen> createState() => _ReportScreenState();
 }
@@ -259,8 +261,9 @@ class _ReportScreenState extends State<ReportScreen> {
     final d = context.watch<AppData>();
     return Scaffold(
       appBar: AppBar(title: const Text('Báo cáo')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(16, 0, 16, widget.bottomPadding), children: [
         SegmentedButton<String>(
+          showSelectedIcon: false,
           segments: const [
             ButtonSegment(value: 'day', label: Text('Ngày')),
             ButtonSegment(value: 'week', label: Text('Tuần')),

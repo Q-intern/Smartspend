@@ -10,6 +10,7 @@ import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../state/app_data.dart';
+import '../widgets/amount_pad.dart';
 import '../widgets/common.dart';
 import '../widgets/tx_editor.dart';
 import 'wallet_screens.dart';
@@ -45,6 +46,9 @@ class _TxFormScreenState extends State<TxFormScreen> {
   late final TextEditingController _transferToAmount;
   late final TextEditingController _transferNote;
   late DateTime _transferAt;
+  /// Như ô số tiền thu/chi: mặc định chạm mở bàn phím số lớn, có nút chuyển sang bàn phím của máy.
+  bool _transferSystemKeyboard = false;
+  final _transferAmountFocus = FocusNode();
   bool _toAmountEditedManually = false;
 
   @override
@@ -87,6 +91,7 @@ class _TxFormScreenState extends State<TxFormScreen> {
     _transferAmount.dispose();
     _transferToAmount.dispose();
     _transferNote.dispose();
+    _transferAmountFocus.dispose();
     super.dispose();
   }
 
@@ -517,6 +522,20 @@ class _TxFormScreenState extends State<TxFormScreen> {
         TextField(
           key: const ValueKey('transfer_amount_field'),
           controller: _transferAmount,
+          focusNode: _transferAmountFocus,
+          readOnly: !_transferSystemKeyboard,
+          showCursor: _transferSystemKeyboard,
+          onTap: _transferSystemKeyboard
+              ? null
+              : () async {
+                  final v = await showAmountPad(context,
+                      currency: fromCur, initial: parseCurrencyInput(_transferAmount.text, fromCur));
+                  if (v == null || !mounted) return;
+                  setState(() {
+                    _transferAmount.text = formatMinorForInput(v, fromCur);
+                    _recalcReceivedIfAuto(data);
+                  });
+                },
           keyboardType: moneyKeyboardFor(fromCur),
           textInputAction: crossCurrency ? TextInputAction.next : TextInputAction.done,
           inputFormatters: [CurrencyInputFormatter(fromCur)],
@@ -524,6 +543,15 @@ class _TxFormScreenState extends State<TxFormScreen> {
           decoration: InputDecoration(
             labelText: 'Số tiền',
             suffixText: currencySymbol(fromCur),
+            suffixIcon: IconButton(
+              key: const ValueKey('transfer_amount_keyboard'),
+              tooltip: _transferSystemKeyboard ? 'Dùng bàn phím số lớn' : 'Gõ bằng bàn phím của máy',
+              icon: Icon(_transferSystemKeyboard ? Icons.dialpad_rounded : Icons.keyboard_alt_outlined),
+              onPressed: () {
+                setState(() => _transferSystemKeyboard = !_transferSystemKeyboard);
+                if (_transferSystemKeyboard) _transferAmountFocus.requestFocus();
+              },
+            ),
           ),
           onChanged: (_) => setState(() => _recalcReceivedIfAuto(data)),
         ),

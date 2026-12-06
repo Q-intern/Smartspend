@@ -298,6 +298,9 @@ void main() {
     await tester.tap(find.text('Mở chuyển tiền'));
     await tester.pumpAndSettle();
 
+    // Ô số tiền mặc định mở bàn phím số lớn; chuyển sang bàn phím của máy để gõ.
+    await tester.tap(find.byKey(const ValueKey('transfer_amount_keyboard')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('transfer_amount_field')), '600000');
     await tester.pumpAndSettle();
 

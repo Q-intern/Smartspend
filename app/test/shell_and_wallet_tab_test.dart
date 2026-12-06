@@ -96,32 +96,27 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 1. Có đủ 5 tab chia đều và FAB 56dp ở góc dưới phải
-    for (final label in ['Tổng quan', 'Giao dịch', 'Ví', 'Ngân sách', 'AI']) {
+    // 1. Có đủ 5 tab; tab Trợ lý có ô nhập riêng nên không có FAB
+    for (final label in ['Trợ lý', 'Giao dịch', 'Ví', 'Ngân sách', 'Báo cáo']) {
       expect(find.descendant(of: find.byKey(const ValueKey('shell_bottom_nav')), matching: find.text(label)), findsOneWidget);
     }
-    expect(find.byKey(const ValueKey('shell_add_tx_fab')), findsOneWidget);
+    expect(find.byKey(const ValueKey('shell_add_tx_fab')), findsNothing);
+    expect(find.byKey(const ValueKey('asst_input')), findsOneWidget);
 
     // Chọn bộ lọc "Ngày" ở Tổng quan
     await tester.tap(find.text('Ngày'));
     await tester.pumpAndSettle();
     expect(find.text('Thu hôm nay'), findsOneWidget);
 
-    // 2. Cuộn xuống > 10dp trên màn Tổng quan -> thanh điều hướng và FAB trượt ẩn (IgnorePointer bật)
+    // 2. Tab Trợ lý có ô nhập cố định: cuộn xuống không ẩn thanh điều hướng
     await tester.drag(find.byType(ListView).first, const Offset(0, -180));
     await tester.pumpAndSettle();
-    final hiddenNavIgnore = tester.widget<IgnorePointer>(
+    final navIgnore = tester.widget<IgnorePointer>(
       find.ancestor(of: find.byKey(const ValueKey('shell_bottom_nav')), matching: find.byType(IgnorePointer)).first,
     );
-    expect(hiddenNavIgnore.ignoring, true, reason: 'Cuộn xuống thì thanh điều hướng ẩn hoàn toàn');
-
-    // Cuộn ngược lên -> hiện lại
-    await tester.drag(find.byType(ListView).first, const Offset(0, 120));
+    expect(navIgnore.ignoring, false, reason: 'Tab Trợ lý luôn hiện thanh điều hướng');
+    await tester.drag(find.byType(ListView).first, const Offset(0, 180));
     await tester.pumpAndSettle();
-    final shownNavIgnore = tester.widget<IgnorePointer>(
-      find.ancestor(of: find.byKey(const ValueKey('shell_bottom_nav')), matching: find.byType(IgnorePointer)).first,
-    );
-    expect(shownNavIgnore.ignoring, false, reason: 'Cuộn lên thì thanh điều hướng hiện lại');
 
     // 3. Chuyển sang tab Ví (index 2): ẩn FAB, hiện ghi chú ví, tiền tệ USD, nhãn "Không tính vào tổng", thẻ "+ Thêm ví"
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('shell_bottom_nav')), matching: find.text('Ví')));
@@ -133,10 +128,14 @@ void main() {
     expect(find.text(r'250,50 $'), findsOneWidget);
     expect(find.text('+ Thêm ví'), findsOneWidget);
 
-    // 4. Quay lại tab Tổng quan: bộ lọc "Ngày" vẫn được giữ nguyên, FAB hiện lại
-    await tester.tap(find.descendant(of: find.byKey(const ValueKey('shell_bottom_nav')), matching: find.text('Tổng quan')));
+    // 4. Tab Giao dịch có FAB thêm giao dịch
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('shell_bottom_nav')), matching: find.text('Giao dịch')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shell_add_tx_fab')), findsOneWidget);
+
+    // 5. Quay lại tab Trợ lý: bộ lọc "Ngày" vẫn được giữ nguyên
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('shell_bottom_nav')), matching: find.text('Trợ lý')));
+    await tester.pumpAndSettle();
     expect(find.text('Thu hôm nay'), findsOneWidget, reason: 'Giữ lựa chọn bộ lọc khi đổi tab');
   });
 

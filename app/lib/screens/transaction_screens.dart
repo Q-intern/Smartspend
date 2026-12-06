@@ -174,6 +174,76 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
     setState(() => !add && _selected.contains(t.id) ? _selected.remove(t.id) : _selected.add(t.id));
   }
 
+  /// Vuốt sang phải: sửa; vuốt sang trái: xóa (giao dịch thu/chi xóa ngay, có "Hoàn tác";
+  /// chuyển tiền không hoàn tác được nên hỏi lại trước). Giao dịch hệ thống không vuốt được.
+  Widget _swipeable(Tx t, {required bool enabled, required Widget child}) {
+    if (!enabled || t.source == 'system') return child;
+    Widget bg(IconData icon, String label, Color color, bool left) => Container(
+          color: color,
+          alignment: left ? Alignment.centerLeft : Alignment.centerRight,
+          padding: const EdgeInsets.symmetric(horizontal: 22),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, color: Colors.white),
+            const SizedBox(width: 6),
+            Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+          ]),
+        );
+    return Dismissible(
+      key: ValueKey('swipe_${t.id}'),
+      background: bg(Icons.edit_outlined, 'Sửa', context.cs.primary, true),
+      secondaryBackground: bg(Icons.delete_outline, 'Xóa', context.expenseColor, false),
+      confirmDismiss: (dir) async {
+        if (dir == DismissDirection.startToEnd) {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => TxFormScreen(edit: t)));
+          return false;
+        }
+        if (t.isTransfer) {
+          return confirm(context, 'Xóa chuyển tiền?', 'Số dư hai ví sẽ được tính lại. Chuyển tiền đã xóa không hoàn tác được.',
+              ok: 'Xóa', danger: true);
+        }
+        return true;
+      },
+      onDismissed: (_) => _swipeDelete(t),
+      child: child,
+    );
+  }
+
+  Future<void> _swipeDelete(Tx t) async {
+    setState(() => _items.removeWhere((x) => x.id == t.id));
+    final data = context.read<AppData>();
+    final api = context.read<ApiClient>();
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      if (t.isTransfer) {
+        await data.deleteTransfer(t.id);
+        messenger.showSnackBar(const SnackBar(content: Text('Đã xóa chuyển tiền')));
+        return;
+      }
+      await api.delete('/transactions/${t.id}');
+      await data.afterTxChange();
+      messenger.showSnackBar(SnackBar(
+        content: Text('Đã xóa "${t.title}"'),
+        duration: const Duration(seconds: 5),
+        persist: false,
+        action: SnackBarAction(
+          label: 'Hoàn tác',
+          onPressed: () async {
+            try {
+              await api.post('/transactions/${t.id}/restore');
+              await data.afterTxChange();
+            } catch (e) {
+              messenger.showSnackBar(SnackBar(content: Text('Chưa hoàn tác được: $e')));
+            }
+          },
+        ),
+      ));
+    } catch (e) {
+      // Không xóa được: tải lại danh sách để giao dịch hiện lại đúng chỗ.
+      await data.afterTxChange();
+      if (mounted) showError(context, e);
+    }
+  }
+
   Future<void> _bulkDelete() async {
     final n = _selected.length;
     if (!await confirm(context, 'Xóa $n giao dịch?', 'Số dư ví và ngân sách sẽ được tính lại.', ok: 'Xóa', danger: true)) return;
@@ -373,19 +443,23 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                               ),
                             ),
                             for (final t in list)
-                              TxTile(
-                                tx: t,
-                                selected: _selected.contains(t.id),
-                                onLongPress: () => _select(t, add: true),
-                                onTap: () {
-                                  if (selecting) {
-                                    _select(t);
-                                  } else if (t.isTransfer) {
-                                    Navigator.push(context, MaterialPageRoute(builder: (_) => TxFormScreen(edit: t)));
-                                  } else {
-                                    Navigator.push(context, MaterialPageRoute(builder: (_) => TxDetailScreen(id: t.id)));
-                                  }
-                                },
+                              _swipeable(
+                                t,
+                                enabled: !selecting,
+                                child: TxTile(
+                                  tx: t,
+                                  selected: _selected.contains(t.id),
+                                  onLongPress: () => _select(t, add: true),
+                                  onTap: () {
+                                    if (selecting) {
+                                      _select(t);
+                                    } else if (t.isTransfer) {
+                                      Navigator.push(context, MaterialPageRoute(builder: (_) => TxFormScreen(edit: t)));
+                                    } else {
+                                      Navigator.push(context, MaterialPageRoute(builder: (_) => TxDetailScreen(id: t.id)));
+                                    }
+                                  },
+                                ),
                               ),
                           ]),
                         ),

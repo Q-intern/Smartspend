@@ -8,10 +8,10 @@ import '../core/theme.dart';
 import '../state/app_data.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
-import 'ai_screen.dart';
 import 'alerts_screen.dart';
 import 'budget_screens.dart';
 import 'overview_screen.dart';
+import 'report_screen.dart';
 import 'scan_screen.dart';
 import 'transaction_screens.dart';
 import 'tx_form_screen.dart';
@@ -20,11 +20,13 @@ import 'wallet_screens.dart';
 const double kBottomNavHeight = 64.0;
 const double kDetachedFabSize = 56.0;
 const double kDetachedFabGap = 16.0;
+/// Thanh điều hướng dạng nổi: cách mép dưới và hai bên màn hình.
+const double kNavFloatGap = 10.0;
 
 /// Padding đáy chuẩn cho các màn hình cuộn nằm dưới lớp phủ thanh điều hướng + FAB (Mục 7):
-/// chiều cao thanh điều hướng (kể cả safe-area) + 56dp (FAB, nếu có) + 24dp đệm.
+/// chiều cao thanh điều hướng nổi (kể cả safe-area và khoảng cách đáy) + 56dp (FAB, nếu có) + 24dp đệm.
 double shellBottomPadding(BuildContext context, {bool hasFab = true}) {
-  final navTotal = kBottomNavHeight + MediaQuery.paddingOf(context).bottom;
+  final navTotal = kBottomNavHeight + MediaQuery.paddingOf(context).bottom + kNavFloatGap;
   return navTotal + (hasFab ? kDetachedFabSize + 24.0 : 20.0);
 }
 
@@ -90,6 +92,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
   }
 
   bool _onScrollNotification(ScrollNotification n) {
+    // Tab Trợ lý có ô nhập cố định phía trên thanh điều hướng: không ẩn thanh khi cuộn.
+    if (_tab == 0) return false;
     // Chỉ theo dõi cuộn dọc của danh sách nội dung chính; bỏ qua cuộn ngang (hàng chip, ảnh).
     if (n.metrics.axis != Axis.vertical) return false;
     // Nội dung ngắn không cuộn được hoặc đã về sát đầu trang: luôn hiện lại.
@@ -195,21 +199,24 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
       0 => OverviewScreen(
           onOpenTab: _go,
           budgetTabIndex: 3,
-          bottomPadding: shellBottomPadding(context),
+          // Ô nhập của trợ lý nằm ngay trên thanh điều hướng nổi (tab này không có FAB).
+          bottomPadding: kBottomNavHeight + MediaQuery.paddingOf(context).bottom + kNavFloatGap,
         ),
       1 => const TransactionsScreen(),
       2 => const WalletsScreen(),
       3 => const BudgetsScreen(),
-      _ => const AiScreen(),
+      _ => ReportScreen(bottomPadding: shellBottomPadding(context, hasFab: true)),
     };
   }
 
   @override
   Widget build(BuildContext context) {
     final safeBottom = MediaQuery.paddingOf(context).bottom;
-    final navTotalHeight = kBottomNavHeight + safeBottom;
-    // Tab Ví (index 2) ẩn FAB để tránh nhầm giữa "thêm ví" và "thêm giao dịch".
-    final showFab = _tab != 2;
+    final navTotalHeight = kBottomNavHeight + safeBottom + kNavFloatGap;
+    // Đang gõ phím (bàn phím mở): ẩn thanh điều hướng và FAB để ô nhập không bị đẩy lên quá cao.
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    // Tab Trợ lý đã có ô nhập riêng, tab Ví ẩn FAB để tránh nhầm "thêm ví" với "thêm giao dịch".
+    final showFab = _tab != 0 && _tab != 2 && !keyboard;
     final line = Theme.of(context).dividerTheme.color ?? context.cs.outlineVariant;
 
     return PopScope(
@@ -258,7 +265,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
                   ),
                 ),
               ),
-            Positioned(
+            if (!keyboard) Positioned(
               left: 0,
               right: 0,
               bottom: 0,
@@ -270,24 +277,26 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, Sing
                     offset: Offset(0, (navTotalHeight + 8) * _hideAnim.value),
                     child: child,
                   ),
-                  child: Material(
-                    key: const ValueKey('shell_bottom_nav'),
-                    color: context.cs.surface,
-                    elevation: 8,
-                    shadowColor: Colors.black26,
+                  // Thanh nổi bo tròn kiểu bento: nền thẻ, bóng mờ nhẹ.
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(kNavFloatGap + 2, 0, kNavFloatGap + 2, safeBottom + kNavFloatGap),
                     child: Container(
+                      key: const ValueKey('shell_bottom_nav'),
+                      height: kBottomNavHeight,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
                       decoration: BoxDecoration(
-                        border: Border(top: BorderSide(color: line, width: 1)),
+                        color: context.cs.surface,
+                        borderRadius: BorderRadius.circular(24),
+                        border: context.isDark ? Border.all(color: line) : null,
+                        boxShadow: const [BoxShadow(color: Color(0x1F000000), blurRadius: 18, offset: Offset(0, 6))],
                       ),
-                      padding: EdgeInsets.only(bottom: safeBottom),
-                      height: navTotalHeight,
                       child: Row(
                         children: [
-                          _NavItem(icon: Icons.grid_view_rounded, label: 'Tổng quan', on: _tab == 0, onTap: () => _go(0)),
+                          _NavItem(icon: Icons.auto_awesome_rounded, label: 'Trợ lý', on: _tab == 0, onTap: () => _go(0)),
                           _NavItem(icon: Icons.receipt_long_rounded, label: 'Giao dịch', on: _tab == 1, onTap: () => _go(1)),
                           _NavItem(icon: Icons.account_balance_wallet_rounded, label: 'Ví', on: _tab == 2, onTap: () => _go(2)),
                           _NavItem(icon: Icons.track_changes_rounded, label: 'Ngân sách', on: _tab == 3, onTap: () => _go(3)),
-                          _NavItem(icon: Icons.auto_awesome_rounded, label: 'AI', on: _tab == 4, onTap: () => _go(4)),
+                          _NavItem(icon: Icons.pie_chart_rounded, label: 'Báo cáo', on: _tab == 4, onTap: () => _go(4)),
                         ],
                       ),
                     ),
@@ -318,12 +327,24 @@ class _NavItem extends StatelessWidget {
         label: label,
         child: InkWell(
           onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
           child: SizedBox(
             height: kBottomNavHeight,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, color: color),
+                // Mục đang chọn: biểu tượng nằm trong "viên thuốc" màu nhấn.
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOut,
+                  width: on ? 52 : 32,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: on ? context.cs.primary : Colors.transparent,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(icon, size: 22, color: on ? context.cs.onPrimary : color),
+                ),
                 const SizedBox(height: 2),
                 Text(
                   label,

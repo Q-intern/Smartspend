@@ -11,6 +11,7 @@ import '../core/theme.dart';
 import '../models/models.dart';
 import '../screens/camera_screen.dart';
 import '../state/app_data.dart';
+import 'amount_pad.dart';
 import 'common.dart';
 
 /// Bàn phím nhập số tiền số nguyên (VND/JPY/KRW).
@@ -65,6 +66,20 @@ class _TxEditorState extends State<TxEditor> {
   late final TextEditingController _note;
   String? _origWallet, _origCategory;
   String? _lastCurrency;
+  /// false: chạm ô số tiền mở bàn phím số lớn (mặc định); true: gõ bằng bàn phím của máy.
+  bool _systemKeyboard = false;
+  final _amountFocus = FocusNode();
+
+  Future<void> _openPad(String cur) async {
+    final d = widget.draft;
+    FocusScope.of(context).unfocus();
+    final v = await showAmountPad(context,
+        currency: cur, initial: d.amount, color: d.type == 'income' ? context.incomeColor : context.expenseColor);
+    if (v == null || !mounted) return;
+    _amount.text = formatMinorForInput(v, cur);
+    d.amount = v;
+    _changed();
+  }
 
   @override
   void initState() {
@@ -82,6 +97,7 @@ class _TxEditorState extends State<TxEditor> {
   @override
   void dispose() {
     _amount.dispose();
+    _amountFocus.dispose();
     _note.dispose();
     super.dispose();
   }
@@ -165,7 +181,12 @@ class _TxEditorState extends State<TxEditor> {
         const SizedBox(height: 14),
       ],
       TextField(
+        key: const ValueKey('tx_amount'),
         controller: _amount,
+        focusNode: _amountFocus,
+        readOnly: !_systemKeyboard,
+        showCursor: _systemKeyboard,
+        onTap: _systemKeyboard ? null : () => _openPad(cur),
         keyboardType: moneyKeyboardFor(cur),
         textInputAction: TextInputAction.done,
         inputFormatters: [CurrencyInputFormatter(cur)],
@@ -174,6 +195,19 @@ class _TxEditorState extends State<TxEditor> {
         decoration: InputDecoration(
           labelText: 'Số tiền',
           suffixText: currencySymbol(cur),
+          suffixIcon: IconButton(
+            key: const ValueKey('tx_amount_keyboard'),
+            tooltip: _systemKeyboard ? 'Dùng bàn phím số lớn' : 'Gõ bằng bàn phím của máy',
+            icon: Icon(_systemKeyboard ? Icons.dialpad_rounded : Icons.keyboard_alt_outlined),
+            onPressed: () {
+              setState(() => _systemKeyboard = !_systemKeyboard);
+              if (_systemKeyboard) {
+                _amountFocus.requestFocus();
+              } else {
+                _openPad(cur);
+              }
+            },
+          ),
           helperText: cur == 'VND' ? null : (currencyDecimals(cur) > 0 ? 'Nhập tối đa 2 chữ số thập phân (dấu phẩy)' : null),
           errorText: d.amount == null && widget.compact ? 'Nhập số tiền' : null,
         ),

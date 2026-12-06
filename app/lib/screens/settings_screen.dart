@@ -11,7 +11,6 @@ import 'category_screens.dart';
 import 'auth_screens.dart';
 import 'legal_screens.dart';
 import 'lock_screens.dart';
-import 'report_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -169,12 +168,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: const Text('Danh mục'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoriesScreen())),
-            ),
-            ListTile(
-              leading: const Icon(Icons.bar_chart_rounded),
-              title: const Text('Báo cáo'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportScreen())),
             ),
           ]),
         ),
