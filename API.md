@@ -99,7 +99,7 @@ Khi có lỗi, server trả về dạng: `{"error": {"code": "...", "message": "
 ## AI (UC11, UC12, UC13, UC20)
 | Phương thức | Đường dẫn | Mô tả |
 |---|---|---|
-| POST | /ai/parse | `{text}` (tối đa 300 ký tự) trả về `{engine, items: [bản xem trước], remaining_today}`. API không tự lưu giao dịch. |
+| POST | /ai/parse | `{text}` (tối đa 300 ký tự) trả về `{engine, items: [bản xem trước], remaining_today}`. API không tự lưu giao dịch. Câu nhập bằng giọng nói đi qua cùng API này: số đọc bằng chữ đứng trước đơn vị tiền được đổi sang chữ số trước khi đọc ("hai mươi lăm nghìn" → "25 nghìn", "hai triệu ba trăm nghìn" → "2 triệu 300 nghìn"). |
 | GET | /ai/insights | Các thẻ gợi ý gần nhất (lấy từ cache). |
 | POST | /ai/insights/analyze | Phân tích ngay. Mỗi ngày được gọi giới hạn số lần (`AI_ANALYZE_PER_DAY`). Tháng hiện tại chưa có khoản chi nào thì trả 400 `not_enough_data`, không trừ lượt và giữ nguyên thẻ cũ. |
 | PATCH | /ai/insights/:id | `{status: acted/dismissed}` |

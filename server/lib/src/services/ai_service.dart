@@ -164,6 +164,8 @@ Chỉ trả về JSON theo schema.''';
   };
 
   Future<Map<String, dynamic>> parse(String userId, String text) async {
+    // Câu nhập bằng giọng nói có thể có số đọc bằng chữ ("hai mươi lăm nghìn"): đổi sang chữ số trước.
+    text = spokenNumbersToDigits(text);
     final remaining = await consume(userId, 'parse', config.aiParsePerDay);
     final ctx = await db.one(
         "SELECT timezone, to_char(now() AT TIME ZONE timezone, 'YYYY-MM-DD') AS today, "

@@ -85,7 +85,11 @@ class MainActivity : FlutterFragmentActivity() {
         val shared = readSharedImage(intent)
         if (shared != null) {
             val ch = shareChannel
-            if (ch != null) ch.invokeMethod("shared", shared) else sharedImage = shared
+            if (ch != null) {
+                ch.invokeMethod("shared", shared)
+            } else {
+                sharedImage = shared
+            }
             return
         }
         val payload = intent.getStringExtra(EXTRA_PAYLOAD) ?: return
@@ -94,7 +98,7 @@ class MainActivity : FlutterFragmentActivity() {
         notifyChannel?.invokeMethod("opened", payload)
     }
 
-    /** Đọc ảnh từ Intent ACTION_SEND (image/*) qua ContentResolver; quá [MAX_SHARE_BYTES] hoặc lỗi thì bỏ qua. */
+    /** Đọc ảnh (kiểu MIME bắt đầu bằng "image/") từ Intent ACTION_SEND qua ContentResolver; quá [MAX_SHARE_BYTES] hoặc lỗi thì bỏ qua. */
     private fun readSharedImage(intent: Intent?): ByteArray? {
         if (intent == null || intent.action != Intent.ACTION_SEND) return null
         if (intent.type?.startsWith("image/") != true) return null

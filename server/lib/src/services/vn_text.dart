@@ -139,3 +139,76 @@ String? guessCategory(String foldedText, String type) {
   });
   return best;
 }
+
+// ---------------------------------------------------------------- số đọc bằng chữ (nhập bằng giọng nói)
+const _digitWords = {'mot': 1, 'hai': 2, 'ba': 3, 'bon': 4, 'nam': 5, 'sau': 6, 'bay': 7, 'tam': 8, 'chin': 9};
+// Chỉ có nghĩa là số khi đứng sau "mươi": hai mươi mốt, ba mươi tư, hai mươi lăm (nhăm).
+const _afterTensWords = {'mot': 1, 'tu': 4, 'lam': 5, 'nham': 5};
+const _numberWords = {..._digitWords, 'tu': 4, 'lam': 5, 'nham': 5, 'muoi': 10, 'chuc': 10, 'tram': 100, 'linh': 0, 'le': 0};
+const _unitWords = {'nghin', 'ngan', 'trieu', 'cu', 'dong', 'k', 'tr'};
+
+/// Giá trị của một cụm số dưới 1000 đọc bằng chữ ("một trăm năm mươi" = 150, "hai mươi lăm" = 25,
+/// "mười lăm" = 15, "một trăm linh năm" = 105, "năm chục" = 50). Cụm không hợp lệ trả về null.
+int? _spokenGroup(List<String> w) {
+  int? h, t, u, pending;
+  String? prev;
+  for (final x in w) {
+    if (x == 'tram') {
+      if (pending == null || h != null) return null;
+      h = pending;
+      pending = null;
+    } else if (x == 'muoi' || x == 'chuc') {
+      if (t != null) return null;
+      t = pending ?? 1; // "mười" đứng một mình = 10
+      pending = null;
+    } else if (x == 'linh' || x == 'le') {
+      if (h == null || t != null) return null;
+      t = 0;
+    } else {
+      final d = prev == 'muoi' || prev == 'chuc' ? (_afterTensWords[x] ?? _digitWords[x]) : _digitWords[x];
+      if (d == null || pending != null || u != null) return null;
+      if (t != null) {
+        u = d;
+      } else {
+        pending = d;
+      }
+    }
+    prev = x;
+  }
+  final v = (h ?? 0) * 100 + (t ?? 0) * 10 + (u ?? pending ?? 0);
+  return v > 0 ? v : null;
+}
+
+/// Đổi số đọc bằng chữ sang chữ số để bộ đọc câu hiểu được câu nói chuyển thành chữ,
+/// vd "trà sữa hai mươi lăm nghìn" -> "trà sữa 25 nghìn", "hai triệu ba trăm nghìn" -> "2 triệu 300 nghìn".
+/// Chỉ đổi cụm đứng ngay trước đơn vị tiền (nghìn, triệu, đồng...) hoặc ngay sau "triệu"/"nghìn"
+/// ("1 triệu hai" -> "1 triệu 2"), để không đổi nhầm "năm nay", "ba mẹ".
+String spokenNumbersToDigits(String text) {
+  final words = RegExp(r'[^\s,.;:!?]+').allMatches(text).toList();
+  final folded = [for (final m in words) fold(m.group(0)!)];
+  final out = StringBuffer();
+  var last = 0;
+  var i = 0;
+  while (i < words.length) {
+    if (!_numberWords.containsKey(folded[i]) || (_afterTensWords.containsKey(folded[i]) && !_digitWords.containsKey(folded[i]))) {
+      i++;
+      continue;
+    }
+    var j = i;
+    while (j < words.length && _numberWords.containsKey(folded[j])) {
+      j++;
+    }
+    final value = _spokenGroup(folded.sublist(i, j));
+    final next = j < words.length ? folded[j] : null;
+    final prev = i > 0 ? folded[i - 1] : null;
+    final moneyContext = (next != null && _unitWords.contains(next)) || prev == 'trieu' || prev == 'nghin' || prev == 'ngan';
+    if (value != null && moneyContext) {
+      out.write(text.substring(last, words[i].start));
+      out.write(value);
+      last = words[j - 1].end;
+    }
+    i = j;
+  }
+  out.write(text.substring(last));
+  return out.toString();
+}

@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>SmartSpend dùng micro khi bạn bấm nút nói để nhập giao dịch bằng giọng nói. Ứng dụng không ghi âm và không lưu giọng nói.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Giọng nói được chuyển thành chữ bằng dịch vụ nhận dạng giọng nói của Apple để tạo bản nháp giao dịch; bạn luôn xem lại trước khi lưu.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>SmartSpend dùng camera để chụp món đồ hoặc hóa đơn đính kèm vào giao dịch.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
 import '../core/theme.dart';
+import '../core/voice_input.dart';
 import '../models/models.dart';
 import '../state/app_data.dart';
 import '../widgets/common.dart';
@@ -12,7 +13,9 @@ import '../widgets/tx_editor.dart';
 
 /// 6.1 Nhập giao dịch bằng ngôn ngữ tự nhiên. App chỉ gửi câu lên server (không gọi thẳng AI).
 class AiInputScreen extends StatefulWidget {
-  const AiInputScreen({super.key});
+  /// true: mở màn hình là bắt đầu nghe giọng nói luôn (nút micro ở Tổng quan).
+  final bool startVoice;
+  const AiInputScreen({super.key, this.startVoice = false});
   @override
   State<AiInputScreen> createState() => _AiInputScreenState();
 }
@@ -21,17 +24,68 @@ class _AiInputScreenState extends State<AiInputScreen> {
   final _text = TextEditingController();
   static const _examples = ['trưa nay ăn phở 50k', 'cà phê 25k, gửi xe 5k', 'hôm qua đổ xăng 80 nghìn', 'nhận lương 15tr', 'tiền nhà 3 triệu rưỡi'];
 
+  bool _listening = false;
+  bool _voiceSent = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.startVoice) WidgetsBinding.instance.addPostFrameCallback((_) => _toggleVoice());
+  }
+
   @override
   void dispose() {
+    if (_listening) VoiceInput.instance.stop();
     _text.dispose();
     super.dispose();
+  }
+
+  /// Nói xong (câu cuối) thì tự gửi phân tích; câu tạm thời hiện dần trong ô nhập để người dùng thấy máy đang nghe gì.
+  Future<void> _toggleVoice() async {
+    final voice = VoiceInput.instance;
+    if (_listening) {
+      await voice.stop();
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    bool ok;
+    try {
+      ok = await voice.init();
+    } catch (_) {
+      ok = false;
+    }
+    if (!mounted) return;
+    if (!ok) {
+      return showInfo(context, 'Không dùng được nhận giọng nói: máy chưa cấp quyền micro hoặc không có dịch vụ giọng nói. Bạn có thể gõ thay thế.');
+    }
+    setState(() {
+      _listening = true;
+      _voiceSent = false;
+    });
+    await voice.start(
+      onText: (t, isFinal) {
+        if (!mounted) return;
+        setState(() => _text.value = TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length)));
+        if (isFinal && t.trim().isNotEmpty && !_voiceSent) {
+          _voiceSent = true;
+          _send();
+        }
+      },
+      onDone: (error) {
+        if (!mounted) return;
+        setState(() => _listening = false);
+        if (error != null && !_voiceSent) showInfo(context, voiceErrorMessage(error));
+      },
+    );
   }
 
   Future<void> _send() async {
     final t = _text.text.trim();
     if (t.isEmpty) return;
+    final api = context.read<ApiClient>();
+    if (_listening) await VoiceInput.instance.stop();
     try {
-      final r = await context.read<ApiClient>().post('/ai/parse', {'text': t});
+      final r = await api.post('/ai/parse', {'text': t});
       final drafts = ((r['items'] as List?) ?? []).map((e) => TxDraft.fromJson(Map<String, dynamic>.from(e))).toList();
       if (!mounted) return;
       if (drafts.isEmpty) {
@@ -51,7 +105,7 @@ class _AiInputScreenState extends State<AiInputScreen> {
         body: ListView(padding: const EdgeInsets.all(16), children: [
           TextField(
             controller: _text,
-            autofocus: true,
+            autofocus: !widget.startVoice,
             maxLength: 300,
             maxLines: 3,
             minLines: 2,
@@ -59,7 +113,25 @@ class _AiInputScreenState extends State<AiInputScreen> {
             onSubmitted: (_) => _send(),
             decoration: const InputDecoration(hintText: 'Gõ như nói chuyện, vd: trưa nay ăn phở 50k, cà phê 25k'),
           ),
-          const SizedBox(height: 8),
+          Center(
+            child: Column(children: [
+              IconButton.filled(
+                key: const ValueKey('voice_btn'),
+                tooltip: _listening ? 'Dừng nghe' : 'Nói để nhập',
+                iconSize: 34,
+                style: IconButton.styleFrom(
+                  fixedSize: const Size(72, 72),
+                  backgroundColor: _listening ? context.expenseColor : context.cs.primary,
+                ),
+                onPressed: _toggleVoice,
+                icon: Icon(_listening ? Icons.stop_rounded : Icons.mic_rounded),
+              ),
+              const SizedBox(height: 6),
+              Text(_listening ? 'Đang nghe... nói xong sẽ tự phân tích' : 'Bấm micro rồi nói, vd "trưa nay ăn phở năm mươi nghìn"',
+                  textAlign: TextAlign.center, style: TextStyle(color: _listening ? context.expenseColor : context.muted, fontSize: 13)),
+            ]),
+          ),
+          const SizedBox(height: 16),
           BusyButton(label: 'Phân tích', icon: Icons.auto_awesome, onPressed: _send),
           const SizedBox(height: 20),
           Text('Thử các câu:', style: TextStyle(color: context.muted)),
@@ -73,7 +145,10 @@ class _AiInputScreenState extends State<AiInputScreen> {
             Icon(Icons.privacy_tip_outlined, size: 18, color: context.muted),
             const SizedBox(width: 8),
             Expanded(
-              child: Text('Chỉ câu bạn gõ cùng tên danh mục và ví được gửi đi phân tích. AI không tự lưu: bạn luôn xem và xác nhận trước.',
+              child: Text(
+                  'Chỉ câu bạn gõ (hoặc câu chữ nhận được từ giọng nói) cùng tên danh mục và ví được gửi đi phân tích. '
+                  'Giọng nói do dịch vụ nhận giọng nói của điện thoại (Google/Apple) chuyển thành chữ; SmartSpend không ghi âm. '
+                  'AI không tự lưu: bạn luôn xem và xác nhận trước.',
                   style: TextStyle(color: context.muted, fontSize: 12.5)),
             ),
           ]),

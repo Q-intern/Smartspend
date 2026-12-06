@@ -719,6 +719,16 @@ class _QuickInput extends StatelessWidget {
               ),
             ),
             IconButton.filledTonal(
+              key: const ValueKey('overview_voice_btn'),
+              tooltip: 'Nói để nhập',
+              icon: const Icon(Icons.mic_rounded),
+              onPressed: () async {
+                if (!await ensureThirdPartyAiConsent(context) || !context.mounted) return;
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const AiInputScreen(startVoice: true)));
+              },
+            ),
+            const SizedBox(width: 4),
+            IconButton.filledTonal(
               tooltip: 'Chụp ảnh rồi nhập',
               icon: const Icon(Icons.photo_camera_rounded),
               onPressed: () async {

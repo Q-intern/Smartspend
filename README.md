@@ -84,10 +84,11 @@ Nếu Gradle báo lỗi "different roots" (code ở ổ D, Flutter ở ổ C): `
 ## 2. Kiểm thử
 
 ```bash
-# Server: chạy server trước, sau đó chạy lệnh dưới (79 test).
+# Server: chạy server trước, sau đó chạy lệnh dưới (82 test).
 # - test/api_test.dart: 45 ca kiểm thử API, gồm các ca bảo mật như IDOR, khóa đăng nhập, refresh token bị dùng lại,
 #   tệp giả dạng ảnh, EXIF; PIN và khóa lũy tiến, quên PIN qua email mô phỏng, đồng ý chỉ-thêm, ví đa tiền tệ và chuyển tiền;
 #   quên/đổi mật khẩu, đổi email/SĐT, tải bản sao dữ liệu và xóa tài khoản; hỏi AI về chi tiêu; AI đọc ảnh (chặn tệp lạ, báo khi chưa có AI).
+# - test/spoken_number_test.dart: đổi số đọc bằng chữ của câu nói sang chữ số, không đổi nhầm "năm nay", "ba mẹ".
 # - test/scan_test.dart: kiểm tra kết quả AI đọc ảnh (tổng lệch, khoản thiếu tiền, ảnh không phải giao dịch) và gửi ảnh kèm yêu cầu Gemini.
 # - test/gemini_relay_test.dart: Google chặn theo vị trí máy chủ thì gọi Gemini qua Apps Script (giả lập).
 # - test/chat_intent_test.dart: hiểu câu hỏi theo quy tắc, loại bỏ kết quả AI lạ, tính kỳ so sánh (không cần server).
@@ -98,8 +99,8 @@ Nếu Gradle báo lỗi "different roots" (code ở ổ D, Flutter ở ổ C): `
 cd server
 dart test
 
-# App: 54 test đơn vị và giao diện (định dạng tiền, khóa PIN và mã hóa, xử lý ảnh, bàn phím PIN, đăng ký và đồng ý,
-# luồng PIN, tab Tổng quan, ví và chuyển tiền, quên mật khẩu, đổi mật khẩu/email/SĐT, xóa tài khoản, màn hỏi AI, màn AI đọc ảnh và nhận ảnh chia sẻ...)
+# App: 57 test đơn vị và giao diện (định dạng tiền, khóa PIN và mã hóa, xử lý ảnh, bàn phím PIN, đăng ký và đồng ý,
+# luồng PIN, tab Tổng quan, ví và chuyển tiền, quên mật khẩu, đổi mật khẩu/email/SĐT, xóa tài khoản, màn hỏi AI, màn AI đọc ảnh và nhận ảnh chia sẻ, nhập bằng giọng nói...)
 cd app
 flutter test
 ```
@@ -191,7 +192,7 @@ Một số tính năng cần lưu ý khi thử:
 | UC06, UC07, UC08 | `screens/tx_form_screen.dart`, `screens/transaction_screens.dart`, `widgets/tx_editor.dart` |
 | UC06.1 Chụp ảnh kiểu Locket | `screens/camera_screen.dart`, `core/images.dart`, `widgets/secure_image.dart` |
 | UC09, UC10 | `screens/budget_screens.dart`, `screens/alerts_screen.dart`, `core/push.dart` |
-| UC11 Nhập bằng câu, "chụp trước, nhập sau" | `screens/ai_input_screen.dart`, `screens/camera_screen.dart` |
+| UC11 Nhập bằng câu, giọng nói, "chụp trước, nhập sau" | `screens/ai_input_screen.dart`, `core/voice_input.dart`, `screens/camera_screen.dart` |
 | UC12, UC13 | `screens/ai_screen.dart` |
 | UC20 | `screens/ai_chat_screen.dart`, `server/lib/src/services/chat_service.dart` |
 | UC21 | `screens/scan_screen.dart`, `screens/camera_screen.dart` (chế độ quét), `core/share_inbox.dart` + `MainActivity.kt` (nhận ảnh chia sẻ), `server/lib/src/services/ai_service.dart` (`scan`) |
