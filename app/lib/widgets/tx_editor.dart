@@ -154,7 +154,7 @@ class _TxEditorState extends State<TxEditor> {
       if (origCat != null && origCat.isHidden && origCat.type == d.type) origCat,
     ];
     final wallets = [...data.activeWallets, if (origWallet != null && origWallet.isArchived) origWallet];
-    if (d.walletId == null && wallets.isNotEmpty) d.walletId = wallets.first.id;
+    if (d.walletId == null && wallets.isNotEmpty) d.walletId = (data.defaultWallet ?? wallets.first).id;
     final wallet = data.walletById(d.walletId);
     final cur = wallet?.currency ?? baseCurrency;
     _syncCurrency(cur);

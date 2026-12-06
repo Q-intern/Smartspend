@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/currencies.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../core/voice_input.dart';
@@ -42,7 +43,7 @@ class AsstText extends AsstMsg {
 }
 
 class AsstDraft extends AsstMsg {
-  final List<TxDraft> drafts;
+  List<TxDraft> drafts;
   final String? engine;
   bool saved = false;
   AsstDraft(this.drafts, this.engine);
@@ -127,10 +128,10 @@ class AssistantPanelState extends State<AssistantPanel> {
         final drafts = ((r['items'] as List?) ?? []).map((e) => TxDraft.fromJson(Map<String, dynamic>.from(e))).toList();
         if (!mounted) return;
         if (drafts.any((d) => d.amount != null)) {
-          // Câu không nói ví nào: chọn sẵn ví đầu tiên như form nhập tay (bấm Sửa để đổi ví khác).
-          final wallets = context.read<AppData>().activeWallets;
+          // Câu không nói ví nào: chọn sẵn ví VND đầu tiên như form nhập tay (bấm Sửa để đổi ví khác).
+          final wallet = context.read<AppData>().defaultWallet;
           for (final d in drafts) {
-            if (d.walletId == null && wallets.isNotEmpty) d.walletId = wallets.first.id;
+            d.walletId ??= wallet?.id;
           }
           setState(() => _messages.add(AsstDraft(drafts, r['engine'] as String?)));
           _toBottom();
@@ -164,12 +165,16 @@ class AssistantPanelState extends State<AssistantPanel> {
     }
   }
 
-  /// Mở màn xem trước để sửa. Lưu ở đó thì thẻ thành "Đã lưu"; thoát ra không lưu thì thẻ giữ nguyên nút
-  /// (các chỗ đã sửa như chọn ví, danh mục vẫn được giữ trong bản nháp).
+  /// Mở màn xem trước để sửa. Lưu ở đó thì thẻ thành "Đã lưu" (chỉ còn các khoản đã lưu, khoản bị bỏ ở màn sửa
+  /// không tính); thoát ra không lưu thì thẻ giữ nguyên nút (các chỗ đã sửa như ví, danh mục vẫn giữ trong bản nháp).
   Future<void> _editDraft(AsstDraft m) async {
-    final saved = await Navigator.push<bool>(
+    final saved = await Navigator.push<List<TxDraft>>(
         context, MaterialPageRoute(builder: (_) => AiPreviewScreen(drafts: m.drafts, engine: m.engine)));
-    if (mounted) setState(() => m.saved = saved == true);
+    if (!mounted || saved == null || saved.isEmpty) return;
+    setState(() {
+      m.drafts = saved;
+      m.saved = true;
+    });
   }
 
   Future<void> _toggleVoice() async {
@@ -485,7 +490,12 @@ class _DraftCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Text(
-                d.amount == null ? '?' : (hide ? hiddenMoney : '${d.type == 'income' ? '+' : '-'}${vnd(d.amount!)}'),
+                d.amount == null
+                    ? '?'
+                    : (hide
+                        ? hiddenMoney
+                        : '${d.type == 'income' ? '+' : '-'}'
+                            '${formatCurrency(d.amount!, currency: data.walletById(d.walletId)?.currency ?? baseCurrency)}'),
                 style: TextStyle(fontWeight: FontWeight.w700, color: d.type == 'income' ? context.incomeColor : context.expenseColor),
               ),
             ]),

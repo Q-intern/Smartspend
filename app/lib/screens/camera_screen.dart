@@ -395,7 +395,10 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
       Expanded(
         child: OutlinedButton.icon(
           style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white38)),
-          onPressed: () => setState(() => _shot = null),
+          onPressed: () {
+            setState(() => _shot = null);
+            if (_ctl == null) _start();
+          },
           icon: const Icon(Icons.refresh),
           label: const Text('Chụp lại'),
         ),

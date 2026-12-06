@@ -885,6 +885,19 @@ void main() {
       expect(b3['items'][0]['amount'], 15000000);
     });
 
+    test('AI chỉ chọn ví VND vì số tiền đọc được luôn là đồng', () async {
+      final a = await Api.register();
+      final (s0, usd) = await a.post('/wallets', {'name': 'Ví Đô', 'type': 'bank', 'currency': 'USD', 'exchange_rate_hundredths': 2500000});
+      expect(s0, 201, reason: '$usd');
+      final (_, b) = await a.post('/ai/parse', {'text': 'cà phê 25k bằng ví đô'});
+      expect(b['items'][0]['amount'], 25000);
+      expect(b['items'][0]['wallet_id'], isNull, reason: 'không gán 25.000 vào ví USD');
+      expect(b['items'][0]['missing'], contains('wallet_id'));
+      final cash = await cashWallet(a);
+      final (_, b2) = await a.post('/ai/parse', {'text': 'cà phê 25k tiền mặt'});
+      expect(b2['items'][0]['wallet_id'], cash['id']);
+    });
+
     test('phân tích tạo thẻ gợi ý, lưu cache, giới hạn lượt mỗi ngày', () async {
       final a = await Api.register();
       final w = await cashWallet(a);

@@ -173,8 +173,10 @@ Chỉ trả về JSON theo schema.''';
         {'u': userId});
     final cats = await db.q(
         'SELECT id, name, type FROM categories WHERE user_id = @u AND NOT is_hidden ORDER BY name', {'u': userId});
+    // Số tiền AI đọc (từ câu hoặc ảnh) luôn là đồng, nên chỉ cho chọn ví VND; ví ngoại tệ để người dùng tự chọn và nhập số theo loại tiền của ví.
     final wallets = await db.q(
-        'SELECT id, name, type FROM wallets WHERE user_id = @u AND NOT is_archived ORDER BY created_at', {'u': userId});
+        "SELECT id, name, type FROM wallets WHERE user_id = @u AND NOT is_archived AND currency = 'VND' ORDER BY created_at",
+        {'u': userId});
     final tz = ctx!['timezone'] as String;
     final today = ctx['today'] as String;
     final nowTime = ctx['now_time'] as String;
@@ -466,8 +468,10 @@ Chỉ trả về JSON theo schema.""";
         {'u': userId});
     final cats = await db.q(
         'SELECT id, name, type FROM categories WHERE user_id = @u AND NOT is_hidden ORDER BY name', {'u': userId});
+    // Số tiền AI đọc (từ câu hoặc ảnh) luôn là đồng, nên chỉ cho chọn ví VND; ví ngoại tệ để người dùng tự chọn và nhập số theo loại tiền của ví.
     final wallets = await db.q(
-        'SELECT id, name, type FROM wallets WHERE user_id = @u AND NOT is_archived ORDER BY created_at', {'u': userId});
+        "SELECT id, name, type FROM wallets WHERE user_id = @u AND NOT is_archived AND currency = 'VND' ORDER BY created_at",
+        {'u': userId});
     final today = ctx!['today'] as String;
     final out = await gemini.generateJson(
       systemInstruction: _scanInstruction,

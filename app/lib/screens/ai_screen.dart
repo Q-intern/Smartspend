@@ -14,7 +14,6 @@ import 'ai_input_screen.dart';
 import 'budget_screens.dart';
 import 'camera_screen.dart';
 import 'legal_screens.dart';
-import 'shell.dart';
 
 /// 6.2 Phân tích thói quen và gợi ý; 6.3 Dự báo.
 class AiScreen extends StatefulWidget {
@@ -105,13 +104,13 @@ class _AiScreenState extends State<AiScreen> {
   Widget build(BuildContext context) {
     final items = _items?.where((i) => i.status != 'dismissed').toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('Trợ lý AI'), actions: topActions(context)),
+      appBar: AppBar(title: const Text('Gợi ý & dự báo'), actions: topActions(context)),
       body: RefreshIndicator(
         // Kéo để làm mới: tải lại thẻ gợi ý và cả phần "Dự báo cuối kỳ" (refreshSummary tăng refreshVersion).
         onRefresh: () async {
           await Future.wait([_load(), context.read<AppData>().refreshSummary()]);
         },
-        child: ListView(padding: EdgeInsets.fromLTRB(16, 4, 16, shellBottomPadding(context)), children: [
+        child: ListView(padding: EdgeInsets.fromLTRB(16, 4, 16, 24 + MediaQuery.paddingOf(context).bottom), children: [
           Card(
             child: ListTile(
               leading: Icon(Icons.edit_note_rounded, color: context.cs.primary),

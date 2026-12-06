@@ -13,7 +13,7 @@ import '../widgets/tx_editor.dart';
 
 /// 6.1 Nhập giao dịch bằng ngôn ngữ tự nhiên. App chỉ gửi câu lên server (không gọi thẳng AI).
 class AiInputScreen extends StatefulWidget {
-  /// true: mở màn hình là bắt đầu nghe giọng nói luôn (nút micro ở Tổng quan).
+  /// true: mở màn hình là bắt đầu nghe giọng nói luôn.
   final bool startVoice;
   const AiInputScreen({super.key, this.startVoice = false});
   @override
@@ -195,8 +195,8 @@ class _AiPreviewScreenState extends State<AiPreviewScreen> {
         setState(() => _saved.add(i));
       }
       if (!mounted) return;
-      // Trả về true để nơi mở màn này (vd khung trợ lý) biết các giao dịch đã được lưu.
-      Navigator.pop(context, true);
+      // Trả về các bản nháp đã lưu để nơi mở màn này (vd khung trợ lý) biết những khoản nào đã được lưu.
+      Navigator.pop(context, [for (final i in _saved) _drafts[i]]);
       showInfo(context,
           'Đã lưu ${pending.length} giao dịch${failedImgs > 0 ? ' · $failedImgs ảnh chưa tải lên (mở giao dịch để thử lại)' : ''}');
     } catch (e) {

@@ -65,7 +65,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             key: const ValueKey('settings_account_card'),
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountScreen())),
             trailing: const Icon(Icons.chevron_right),
-            leading: CircleAvatar(child: Text(((d.me?['full_name'] as String?) ?? '?').trim().characters.first.toUpperCase())),
+            leading: CircleAvatar(
+                child: Text((((d.me?['full_name'] as String?) ?? '').trim().characters.firstOrNull ?? '?').toUpperCase())),
             title: Text(d.me?['full_name'] ?? ''),
             subtitle: Text([
               if ((d.me?['email'] as String?)?.isNotEmpty == true) d.me!['email'] as String,

@@ -30,7 +30,7 @@ double shellBottomPadding(BuildContext context, {bool hasFab = true}) {
   return navTotal + (hasFab ? kDetachedFabSize + 24.0 : 20.0);
 }
 
-/// Khung chính 5 tab chia đều: Tổng quan · Giao dịch · Ví · Ngân sách · AI (Mục 4–7).
+/// Khung chính 5 tab chia đều: Trợ lý · Giao dịch · Ví · Ngân sách · Báo cáo (Mục 4–7).
 /// Thanh điều hướng và FAB là lớp phủ (overlay) trượt ẩn khi cuộn xuống (>10dp) và hiện lại khi cuộn lên.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});

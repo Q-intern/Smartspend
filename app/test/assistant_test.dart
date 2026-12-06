@@ -99,7 +99,11 @@ void main() {
     expect(find.text('Cà phê tăng 30%'), findsOneWidget);
   });
 
-  testWidgets('Câu ghi chi tiêu không nói ví: chọn sẵn ví đầu tiên, bấm Lưu là lưu giao dịch', (tester) async {
+  testWidgets('Câu ghi chi tiêu không nói ví: chọn sẵn ví VND đầu tiên (bỏ qua ví ngoại tệ), bấm Lưu là lưu giao dịch', (tester) async {
+    data.wallets = [
+      const Wallet(id: 'w0', name: 'Ví Đô', type: 'bank', currency: 'USD'),
+      const Wallet(id: 'w1', name: 'Tiền mặt', type: 'cash', balance: 500000),
+    ];
     await open(tester);
     await tester.enterText(find.byKey(const ValueKey('asst_input')), 'trưa nay ăn phở 45k');
     await tester.pump();
@@ -142,5 +146,20 @@ void main() {
     expect(find.text('Bổ sung'), findsOneWidget, reason: 'chưa lưu thì thẻ vẫn chờ bổ sung');
     expect(find.textContaining('Đã lưu'), findsNothing);
     expect(api.posts.where((p) => p == '/transactions'), isEmpty);
+  });
+
+  testWidgets('Bấm Sửa rồi lưu ở màn xem trước: thẻ chuyển thành Đã lưu', (tester) async {
+    await open(tester);
+    await tester.enterText(find.byKey(const ValueKey('asst_input')), 'trưa nay ăn phở 45k');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('asst_send')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('asst_draft_edit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xác nhận lưu'));
+    await tester.pumpAndSettle();
+    expect(api.posts.where((p) => p == '/transactions').length, 1);
+    expect(find.byKey(const ValueKey('asst_draft_save')), findsNothing);
+    expect(find.textContaining('Đã lưu'), findsWidgets);
   });
 }

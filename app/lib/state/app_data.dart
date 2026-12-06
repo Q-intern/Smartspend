@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
+import '../core/currencies.dart';
 import '../core/secure_cache.dart';
 import '../models/models.dart';
 import 'overview_calculator.dart';
@@ -83,6 +84,12 @@ class AppData extends ChangeNotifier {
   }
 
   List<Wallet> get activeWallets => wallets.where((w) => !w.isArchived).toList();
+  /// Ví chọn sẵn khi người dùng chưa chọn: ví VND đầu tiên (số tiền AI đọc và số nhập nhanh đều là đồng),
+  /// không có ví VND thì lấy ví đầu tiên.
+  Wallet? get defaultWallet {
+    final active = activeWallets;
+    return active.where((w) => w.currency == baseCurrency).firstOrNull ?? active.firstOrNull;
+  }
   Wallet? walletById(String? id) => wallets.where((w) => w.id == id).firstOrNull;
   TxCategory? categoryById(String? id) => categories.where((c) => c.id == id).firstOrNull;
   List<TxCategory> visibleCategories(String type) =>
